@@ -143,6 +143,8 @@ Recommendation, to be confirmed once the observed fraction is measured:
 
 Interpretation (corrected): the 502 is **not** a local proxy. A raw socket request to 208.98.229.53:80 returns the same body, it is the default error page of the City's own front-end proxy (`HTTP/1.1 502 Connection timed out`, `Cache-Control: no-store`, `Content-Type: text/html`, 219 B, no `Server` header), and `example.com` over plain HTTP returns 200 with no `Via`. From home the connection never reached the edge (TCP timeouts); from the hotspot the edge is reachable but its backend for `/ctransit/tripupdates.pb` times out. That is an upstream outage (spec pitfall #5). The phone confirmed the feed worked over cellular earlier, so the outage may be intermittent. A raw 502 body is saved as `backend/tests/fixtures/rt/error_502_edge.html` so the collector tests can check it is logged as a failed fetch and never decoded.
 
+The user's iPhone on cellular (independent of the PC) was also tested around 01:40 UTC and returned the same "Connection timed out" page, confirming an upstream backend outage (not our network). An earlier cellular check, reported by the lead before this, had worked, so the outage is intermittent or began between the two checks.
+
 Captures made over the metered hotspot will be labelled as such here, with total bytes downloaded.
 
 ## 3. Realtime feed: NOT MEASURED (blocked, see status above)
