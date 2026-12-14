@@ -32,7 +32,8 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - run: uv sync --frozen
       - name: Check tz rules come from the pinned tzdata wheel
-        run: uv run python -c "import zoneinfo, tzdata; assert zoneinfo.TZPATH == (), zoneinfo.TZPATH; print('tzdata', tzdata.IANA_VERSION)"
+        run: |
+          uv run python -c "import zoneinfo, tzdata; assert zoneinfo.TZPATH == (), zoneinfo.TZPATH; print('tzdata', tzdata.IANA_VERSION)"
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       # Service containers are Linux-only on GitHub Actions, so start Postgres by hand there.
@@ -49,5 +50,6 @@ jobs:
           echo "Postgres did not become healthy" && exit 1
       - name: Note on DB tests (Windows)
         if: runner.os == 'Windows'
-        run: echo "No Postgres service on this runner: DB-backed tests are skipped (see pytest -rs)."
+        run: |
+          echo "No Postgres service on this runner: DB-backed tests are skipped (see pytest -rs)."
       - run: uv run pytest --cov=ctrt --cov-report=term-missing
