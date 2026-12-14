@@ -62,7 +62,7 @@ ct-reliability-tracker/
 │   │   ├── config.py               # W1: pydantic-settings, all env vars below
 │   │   ├── db.py                   # W1: connection helpers (sync psycopg 3)
 │   │   ├── timeutil.py             # W1: service-day maths (pitfall #2), fully tested
-│   │   ├── cli.py                  # W1 creates; each worker registers its own subcommand
+│   │   ├── cli.py                  # W1: dispatcher; lists module paths in cli.MODULES (workers don't edit it)
 │   │   ├── migrations/             # W1: 0001_init.sql + runner. Others add numbered files only
 │   │   ├── gtfs_static/            # W2
 │   │   ├── collector/              # W3
@@ -87,7 +87,11 @@ ct-reliability-tracker/
 
 **Build contract between W6 and W7:** `npm run build` (in `frontend/`) outputs to `frontend/dist/`. `ctrt export --out frontend/dist/data` writes the static API into it. Pages serves both from one origin, so there's no CORS and no mixed content.
 
-**Ownership rule:** a worker edits only files in its own area, plus `cli.py` (one subcommand registration each) and `pyproject.toml` (adding dependencies). Never edit an existing migration; add the next number reserved for you (W2 → `0002_*`, W3 → `0003_*`, W5 → `0005_*`, W6 → `0006_*`, W9 → `0009_*`). If you need a change in someone else's area, say so in your final report instead of making it.
+**CLI contract (as built by W1):** `cli.MODULES` already reserves `ctrt.gtfs_static.cli` (W2), `ctrt.collector.cli` (W3), `ctrt.ops` (W4), `ctrt.rollup.cli` (W5), `ctrt.export.cli` (W6) and `ctrt.weather.cli` (W9). Each worker creates its module with a `register(subparsers)` function and never edits `cli.py`.
+
+**Time zones in tests:** use America/Denver for any 25-hour-day test (Edmonton has no fall-back since tzdata 2026f).
+
+**Ownership rule:** a worker edits only files in its own area, plus `pyproject.toml` (adding dependencies). Never edit an existing migration; add the next number reserved for you (W2 → `0002_*`, W3 → `0003_*`, W5 → `0005_*`, W6 → `0006_*`, W9 → `0009_*`). If you need a change in someone else's area, say so in your final report instead of making it.
 
 ## 3. Config contract (`ctrt.config.Settings`, env vars)
 

@@ -7,7 +7,7 @@
 You are the senior engineer responsible for the most important component of the Calgary Transit reliability tracker. The collector is the only part that runs continuously, and every day it is down is history that can never be recovered. Read `spec.md` (especially "Core calculation", "The database constraint that shapes the collector" and all five pitfalls), `docs/plan.md` (§1 D5 and D6, §3, §4) and `docs/feed-findings.md` before writing code. Where W0's findings contradict an assumption below, follow the findings and note it.
 
 ## Your files
-`backend/src/ctrt/collector/**`, `backend/tests/test_collector*.py`, the subcommands `collect` and `report` in `cli.py`, deps in `pyproject.toml`. Reserved migration: `0003_*` (only if you truly need one; justify it).
+`backend/src/ctrt/collector/**`, `backend/tests/test_collector*.py`, the subcommands `collect` and `report` in `ctrt/collector/cli.py` with `register(subparsers)` (already listed in `cli.MODULES`; don't edit `ctrt/cli.py`), deps in `pyproject.toml`. Reserved migration: `0003_*` (only if you truly need one; justify it).
 
 ## Design (implement this; deviate only with a written reason)
 

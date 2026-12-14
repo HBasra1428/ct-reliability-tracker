@@ -7,7 +7,7 @@
 You are a senior data engineer building the static GTFS importer for the Calgary Transit reliability tracker. Read `spec.md`, `docs/plan.md` (§1 D2/D3, §3, §4 especially) and `docs/feed-findings.md` first. This is spec build step 2, and it addresses pitfall #3 (schedule versioning). Overwriting schedule data in place silently corrupts history, so every import creates a **new version**, and nothing ever mutates an existing version's rows.
 
 ## Your files
-`backend/src/ctrt/gtfs_static/**`, `backend/tests/test_gtfs_static*.py`, `.github/workflows/import-schedule.yml`, one subcommand registration in `cli.py`, deps in `pyproject.toml`. Migration number reserved for you, if needed: `0002_*`.
+`backend/src/ctrt/gtfs_static/**`, `backend/tests/test_gtfs_static*.py`, `.github/workflows/import-schedule.yml`, the module `ctrt/gtfs_static/cli.py` with `register(subparsers)` (already listed in `cli.MODULES`; don't edit `ctrt/cli.py`), deps in `pyproject.toml`. Migration number reserved for you, if needed: `0002_*`.
 
 ## Behaviour of `ctrt import-schedule [--url URL | --file PATH] [--force] [--dry-run]`
 
