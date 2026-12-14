@@ -252,3 +252,18 @@ def test_two_periods_one_version(db, tmp_path):
     after = resolve_trips(db, d_se, ["SE_T1", "DE_T1"])
     assert {t: v for t, (_, v) in after.items()} == {"SE_T1": v2, "DE_T1": v2}
     assert after["SE_T1"][0] != both["SE_T1"][0]  # new trip_idx; the observation keeps the old
+
+
+def test_view_anchor_matches_timeutil_for_every_day_2026_2028(db):
+    """Postgres's America/Edmonton rules must equal Python's (pinned tzdata) for every date."""
+    from datetime import timedelta
+
+    rows = db.execute(
+        "select d::date, ((d::date + time '12:00') at time zone 'America/Edmonton')"
+        " - interval '12 hours' from generate_series('2026-01-01'::date, '2028-12-31'::date,"
+        " interval '1 day') as d"
+    ).fetchall()
+    assert len(rows) == 1096
+    bad = [d for d, anchor in rows if anchor != timeutil.service_day_anchor(d, TZ)]
+    assert not bad, f"Postgres and Python disagree on the service-day anchor for {bad[:5]}..."
+    assert rows[0][0] + timedelta(days=1095) == rows[-1][0]
