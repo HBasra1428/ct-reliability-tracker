@@ -135,12 +135,15 @@ Recommendation, to be confirmed once the observed fraction is measured:
 
 ## Feed availability (retry log)
 
-| Time (UTC) | Result |
-|---|---|
-| 2026-12-14 00:56–01:00 | TCP 80/443 timeout (curl, httpx, Test-NetConnection, in-app browser) |
-| 2026-12-14 01:09 | curl http: timeout (10 s) |
+| Time (UTC, 2026-12-14) | Network | Result |
+|---|---|---|
+| 00:56–01:09 | home (Telus) | TCP 80/443 timeout (curl, httpx, Test-NetConnection, in-app browser); `tracert` dies at hop 6 (154.11.3.42) |
+| 01:21–01:31 | home, then hotspot | HTTP 502 `Connection timed out` (219 B) on every 2-minute probe (01:23, 01:25, 01:27, 01:29, 01:31) |
+| ~01:31 onward | iPhone hotspot (172.20.10.2) | TCP to 208.98.229.53:80 connects; edge returns 502 (01:32:58 confirmed with headers) |
 
-Lead reported the feed works from a phone on cellular, so the server is up and this home network's route (trace dies at a Telus hop) is the problem. If captured later over a cellular/hotspot link, say so here.
+Interpretation (corrected): the 502 is **not** a local proxy. A raw socket request to 208.98.229.53:80 returns the same body, it is the default error page of the City's own front-end proxy (`HTTP/1.1 502 Connection timed out`, `Cache-Control: no-store`, `Content-Type: text/html`, 219 B, no `Server` header), and `example.com` over plain HTTP returns 200 with no `Via`. From home the connection never reached the edge (TCP timeouts); from the hotspot the edge is reachable but its backend for `/ctransit/tripupdates.pb` times out. That is an upstream outage (spec pitfall #5). The phone confirmed the feed worked over cellular earlier, so the outage may be intermittent. A raw 502 body is saved as `backend/tests/fixtures/rt/error_502_edge.html` so the collector tests can check it is logged as a failed fetch and never decoded.
+
+Captures made over the metered hotspot will be labelled as such here, with total bytes downloaded.
 
 ## 3. Realtime feed: NOT MEASURED (blocked, see status above)
 
