@@ -376,7 +376,7 @@ Every prompt ends with this report format:
 | Branch `production` | `br-snowy-water-bf3wha3s`: default and primary branch. **Production data only.** Never point tests or experiments at it |
 | Database | `neondb`. Neon Auth's `neon_auth` schema exists, but this project doesn't use it; our tables go in `public` |
 | Branch limit | 10 (free plan) |
-| Dev branch | pending, to be created as a child of `production` for Gates A/B |
+| Branch `dev` | `br-cold-glitter-bfyro1t5`: child of `production`, compute fixed at 0.25 CU. Used for Gates A/B, importer and collector trials. Safe to reset from its parent at any time. Neon's default scale-to-zero applies (the free plan doesn't allow changing the suspend timeout) |
 
 Connection strings are never committed. They live only in a git-ignored `backend/.env` and in GitHub secrets.
 
