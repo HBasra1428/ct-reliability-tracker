@@ -133,6 +133,15 @@ Recommendation, to be confirmed once the observed fraction is measured:
 - Neon bills storage as logical size plus branch history; the free plan's history window is **not** measured here and heavy UPDATE traffic produces WAL. Confirm in the Neon console at Gate B.
 - `route_daily_rollup` 0.61 MB/day assumes every route has all six bands every day, and `int[42]` costs 168 B per row; both are upper bounds.
 
+## Feed availability (retry log)
+
+| Time (UTC) | Result |
+|---|---|
+| 2026-12-14 00:56–01:00 | TCP 80/443 timeout (curl, httpx, Test-NetConnection, in-app browser) |
+| 2026-12-14 01:09 | curl http: timeout (10 s) |
+
+Lead reported the feed works from a phone on cellular, so the server is up and this home network's route (trace dies at a Telus hop) is the problem. If captured later over a cellular/hotspot link, say so here.
+
 ## 3. Realtime feed: NOT MEASURED (blocked, see status above)
 
 Required by the task and still to do once the host is reachable. Nothing here has been observed:
