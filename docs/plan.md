@@ -367,6 +367,19 @@ Every prompt ends with this report format:
 | Before Wave C | Get the collector machine ready: it must stay on 24/7, never sleep, use wired ethernet if possible, and keep its clock synced. Tell W4 its OS (Linux, Raspberry Pi OS or Windows). Create a free healthchecks.io check (period 15 min, grace 30 min). Repo secret: `DATABASE_URL` (prod, direct). |
 | Before Wave D | Repo → Settings → Pages → Source: GitHub Actions. |
 
+### Neon (set up 2026-12-14)
+| Item | Value |
+|---|---|
+| Project | `bold-frost-63127084` (`ct-reliability-tracker`), org `org-polished-sound-41338396`, free plan |
+| Region | `aws-us-west-2` (Oregon) |
+| Postgres | **18**: local and CI test containers use `postgres:18` to match |
+| Branch `production` | `br-snowy-water-bf3wha3s`: default and primary branch. **Production data only.** Never point tests or experiments at it |
+| Database | `neondb`. Neon Auth's `neon_auth` schema exists, but this project doesn't use it; our tables go in `public` |
+| Branch limit | 10 (free plan) |
+| Dev branch | pending, to be created as a child of `production` for Gates A/B |
+
+Connection strings are never committed. They live only in a git-ignored `backend/.env` and in GitHub secrets.
+
 ## 9. Risk register
 
 | Risk | Likelihood | Mitigation |

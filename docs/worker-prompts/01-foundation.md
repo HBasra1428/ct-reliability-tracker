@@ -34,9 +34,9 @@ Everything in the scaffold **except** W0's files (`notebooks/`, `docs/feed-findi
 
 6. **`ctrt/cli.py`**: an argparse-based dispatcher with subcommand registration so other workers add `import-schedule`, `collect`, `rollup`, `report`, `prune`, `export`, `check-freshness` without merge conflicts. One `register(subparsers)` function per module, imported in a single list in `cli.py`. Stub the not-yet-built commands with a clear "not implemented (W<n>)" message.
 
-7. **Testing infrastructure**: `tests/conftest.py` with a session-scoped fixture that connects to `TEST_DATABASE_URL` (default `postgresql://postgres:postgres@localhost:5432/ctrt_test`), drops and recreates the `public` schema, runs migrations, and yields a connection. Each test runs in a transaction that's rolled back. Add a schema test that asserts every table and PK in plan §4 exists. Provide `docker compose`-free local instructions: a one-line `docker run postgres:16` command in `backend/README.md`.
+7. **Testing infrastructure**: `tests/conftest.py` with a session-scoped fixture that connects to `TEST_DATABASE_URL` (default `postgresql://postgres:postgres@localhost:5432/ctrt_test`), drops and recreates the `public` schema, runs migrations, and yields a connection. Each test runs in a transaction that's rolled back. Add a schema test that asserts every table and PK in plan §4 exists. Provide `docker compose`-free local instructions: a one-line `docker run postgres:18` command in `backend/README.md`.
 
-8. **CI**: `.github/workflows/ci.yml` on push and PR. A `postgres:16` service container, `astral-sh/setup-uv`, `uv sync --frozen`, `ruff check`, `ruff format --check`, `pytest --cov=ctrt`. Path filter: backend changes only (W7 adds its own frontend job).
+8. **CI**: `.github/workflows/ci.yml` on push and PR. A `postgres:18` service container, `astral-sh/setup-uv`, `uv sync --frozen`, `ruff check`, `ruff format --check`, `pytest --cov=ctrt`. Path filter: backend changes only (W7 adds its own frontend job).
 
 9. **Repo hygiene**: `.gitignore` (Python, Node, `.env`, notebooks checkpoints, `*.zip`), `.editorconfig`, and a root `README.md` **stub** with the one-sentence pitch and the licence line verbatim: `Contains information licensed under the Open Government Licence – City of Calgary.` W8 writes the real README later.
 
