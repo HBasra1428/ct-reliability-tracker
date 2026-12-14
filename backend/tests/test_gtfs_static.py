@@ -21,19 +21,21 @@ from ctrt.gtfs_static.prune import prune_schedules
 FIXTURE = Path(__file__).parent / "fixtures" / "gtfs-importer"
 
 
-def make_zip(tmp_path: Path, edits: dict[str, str | None] | None = None, name="feed.zip") -> Path:
+def make_zip(
+    tmp_path: Path, edits: dict[str, str | None] | None = None, name="feed.zip", src: Path = FIXTURE
+) -> Path:
     """Zip the fixture folder. ``edits`` maps file name -> replacement text (None = drop file)."""
     edits = edits or {}
     path = tmp_path / name
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for f in sorted(FIXTURE.glob("*.txt")):
+        for f in sorted(src.glob("*.txt")):
             if f.name in edits:
                 if edits[f.name] is not None:
                     zf.writestr(f.name, edits[f.name])
             else:
                 zf.write(f, f.name)
         for fname, text in edits.items():
-            if text is not None and not (FIXTURE / fname).exists():
+            if text is not None and not (src / fname).exists():
                 zf.writestr(fname, text)
     return path
 

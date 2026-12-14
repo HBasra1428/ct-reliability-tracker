@@ -1,7 +1,6 @@
 """S2 layout (migration 0004): conversion of the old layout, the view, and the trip lookup."""
 
 from datetime import date
-from pathlib import Path
 
 import pytest
 
@@ -9,7 +8,7 @@ from ctrt import timeutil
 from ctrt.gtfs_static import resolve_trips
 from ctrt.gtfs_static.sql import STOP_LOOKUP_SQL
 from ctrt.migrations import runner
-from test_gtfs_static import do_import, make_zip
+from test_gtfs_static import FIXTURE, do_import, make_zip
 
 TZ = "America/Edmonton"
 
@@ -191,4 +190,65 @@ def test_migration_refuses_nonempty_observation(empty_db, tmp_path):
     with pytest.raises(Exception, match="non-empty"):
         runner.migrate(empty_db)
     empty_db.rollback()
-    assert isinstance(Path(runner.MIGRATIONS_DIR), Path)
+
+
+def test_migration_count_guard_aborts_on_mismatch(empty_db, tmp_path):
+    """An old row the array conversion cannot place (its stop is missing) must abort 0004."""
+    old = tmp_path / "old"
+    old.mkdir()
+    for name in ("0001_init.sql", "0002_schedule_version_force.sql"):
+        (old / name).write_bytes((runner.MIGRATIONS_DIR / name).read_bytes())
+    runner.migrate(empty_db, old)
+    c = empty_db
+    c.execute(
+        "insert into schedule_version (id, feed_hash, source_url, start_date, end_date)"
+        " values (1,'h','x','2027-01-01','2027-03-31')"
+    )
+    c.execute("insert into route (version_id, route_id, route_type) values (1,'R',3)")
+    c.execute("insert into stop (version_id, stop_id, name) values (1,'a','n')")
+    c.execute("insert into trip (version_id, trip_id, route_id, service_id) values (1,'t','R','s')")
+    c.execute(
+        "insert into scheduled_stop_time values (1,'t',1,'a',100), (1,'t',2,'ghost',200)"
+    )  # 'ghost' is not in stop: the join drops it
+    c.commit()
+    with pytest.raises(Exception, match="trip_schedule has 1 stop times"):
+        runner.migrate(c)
+    c.rollback()
+    assert c.execute("select to_regclass('scheduled_stop_time')").fetchone()[0] is not None
+    assert c.execute("select to_regclass('trip_schedule')").fetchone() == (None,)  # rolled back
+
+
+def test_view_keeps_observation_with_unknown_stop_sequence(db):
+    _, tidx = seed_trip(db)
+    db.execute("insert into observation values ('2027-01-12', %s, 99, 30, 0, 1, 0)", (tidx,))
+    row = db.execute(
+        "select trip_id, delay_secs, scheduled_secs, scheduled_arrival, stop_id, lead_secs "
+        "from ctrt_observation_v"
+    ).fetchone()
+    assert row == ("t1", 30, None, None, None, None)
+
+
+def test_two_periods_one_version(db, tmp_path):
+    src = FIXTURE.parent / "gtfs-two-periods"
+    z = make_zip(tmp_path, src=src)
+    v1 = do_import(db, z).version_id
+    d_se, d_de = date(2027, 1, 5), date(2027, 1, 12)
+    both = resolve_trips(db, d_se, ["SE_T1", "DE_T1"])
+    assert both == {"SE_T1": (both["SE_T1"][0], v1), "DE_T1": (both["DE_T1"][0], v1)}
+    assert resolve_trips(db, d_de, ["DE_T1"])["DE_T1"][1] == v1
+
+    # one public route number under two route_ids groups into one route_key
+    for trip, d in (("SE_T1", d_se), ("DE_T1", d_de)):
+        idx = both[trip][0]
+        db.execute("insert into observation values (%s, %s, 2, 60, 0, 1, 0)", (d, idx))
+    rows = db.execute(
+        "select route_id, route_key from ctrt_observation_v order by route_id"
+    ).fetchall()
+    assert rows == [("R1-20800", "1"), ("R1-20803", "1")]
+
+    # --force makes a newer version; the lookup then resolves to it for both periods
+    v2 = do_import(db, z, force=True).version_id
+    assert v2 > v1
+    after = resolve_trips(db, d_se, ["SE_T1", "DE_T1"])
+    assert {t: v for t, (_, v) in after.items()} == {"SE_T1": v2, "DE_T1": v2}
+    assert after["SE_T1"][0] != both["SE_T1"][0]  # new trip_idx; the observation keeps the old

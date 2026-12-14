@@ -1,0 +1,3 @@
+service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
+2026SE-WK,1,1,1,1,1,0,0,20270104,20270108
+2026DE-WK,1,1,1,1,1,0,0,20270111,20270115

@@ -70,7 +70,10 @@ create table trip_cancellation (
 alter table route_daily_rollup rename column route_id to route_key;
 alter table route_daily_rollup alter column delay_hist type smallint[];
 
--- Derived observation columns. Anchor rule = ctrt.timeutil.service_day_anchor: local noon on
+-- Derived observation columns. The zone is hardcoded ('America/Edmonton' = the AGENCY_TZ default);
+-- `ctrt migrate` checks that Postgres and Python (zoneinfo + pinned tzdata) agree on its offsets.
+-- Left joins: an observation whose stop_sequence is not in the trip's arrays still appears, with
+-- null scheduled_secs / stop_id, instead of vanishing. Anchor rule = ctrt.timeutil.service_day_anchor: local noon on
 -- service_date minus 12 h (absolute hours), in the agency time zone. The zone is the AGENCY_TZ
 -- default; Alberta has had no DST since tzdata 2026f, and a different zone needs a new migration.
 create view ctrt_observation_v as
@@ -93,11 +96,11 @@ select o.service_date,
        sched.secs + o.delay_secs - o.last_seen_secs as lead_secs
 from observation o
 join trip t           on t.trip_idx = o.trip_idx
-join route r          on r.version_id = t.version_id and r.route_id = t.route_id
-join trip_schedule ts on ts.trip_idx = o.trip_idx
+left join route r     on r.version_id = t.version_id and r.route_id = t.route_id
+left join trip_schedule ts on ts.trip_idx = o.trip_idx
 cross join lateral (select array_position(ts.stop_sequences, o.stop_sequence::int) as pos) p
 cross join lateral (select ts.arrival_secs[p.pos] as secs) sched
-join stop st          on st.stop_idx = ts.stop_idx[p.pos]
+left join stop st     on st.stop_idx = ts.stop_idx[p.pos]
 cross join lateral (
   select ((o.service_date + time '12:00') at time zone 'America/Edmonton')
          - interval '12 hours' as anchor

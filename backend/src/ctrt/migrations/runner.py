@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import re
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 
 import psycopg
@@ -98,20 +99,89 @@ def migrate(conn: psycopg.Connection, directory: Path | None = None) -> list[str
         conn.commit()
 
 
+ZONE = "America/Edmonton"  # the zone hardcoded in view ctrt_observation_v (0004)
+# Fixed probe dates: the Alberta rule change (2026-03-08, tzdata 2026f) and dates on both sides of
+# every plausible DST boundary, so a Postgres/Python tz database disagreement shows up here.
+ZONE_PROBE_DATES = [
+    date(2026, 1, 15),
+    date(2026, 3, 7),
+    date(2026, 3, 8),
+    date(2026, 3, 9),
+    date(2026, 7, 1),
+    date(2026, 11, 1),
+    date(2026, 12, 14),
+    date(2027, 1, 15),
+    date(2027, 3, 14),
+    date(2027, 7, 1),
+    date(2027, 11, 15),
+    date(2028, 3, 12),
+    date(2028, 7, 1),
+]
+
+
+class ZoneRulesMismatch(RuntimeError):
+    """Postgres and Python disagree about America/Edmonton offsets."""
+
+
+def _python_offset(day: date) -> int:
+    from zoneinfo import ZoneInfo
+
+    noon = datetime(day.year, day.month, day.day, 12, tzinfo=ZoneInfo(ZONE))
+    return int(noon.utcoffset().total_seconds())
+
+
+def check_zone_rules(conn: psycopg.Connection, python_offset=None) -> None:
+    """Compare Postgres's America/Edmonton UTC offset (at local noon) with ``zoneinfo`` + the
+    pinned ``tzdata`` for ``ZONE_PROBE_DATES``. The view ``ctrt_observation_v`` computes scheduled
+    times in Postgres while ``ctrt.timeutil`` does it in Python; they must agree.
+
+    Raises ``ZoneRulesMismatch`` naming the dates that differ.
+    """
+    python_offset = python_offset or _python_offset
+    rows = conn.execute(
+        "select d, extract(epoch from (d + time '12:00'))::int"
+        " - extract(epoch from ((d + time '12:00') at time zone %s))::int"
+        " from unnest(%s::date[]) as d order by d",
+        (ZONE, ZONE_PROBE_DATES),
+    ).fetchall()
+    conn.rollback()
+    bad = [
+        f"{d} (postgres UTC{pg / 3600:+g}, python UTC{python_offset(d) / 3600:+g})"
+        for d, pg in rows
+        if pg != python_offset(d)
+    ]
+    if bad:
+        raise ZoneRulesMismatch(
+            f"Postgres and Python disagree about {ZONE} on: " + "; ".join(bad) + ". "
+            "Scheduled times in ctrt_observation_v would not match ctrt.timeutil. Update the "
+            "Postgres time-zone data or the pinned tzdata so both have the same rules."
+        )
+
+
+def _zone_exit(conn: psycopg.Connection, code: int) -> int:
+    try:
+        check_zone_rules(conn)
+    except ZoneRulesMismatch as exc:
+        print(f"error: {exc}")
+        return 1
+    return code
+
+
 def _cmd_migrate(args: argparse.Namespace) -> int:
     with connect("migrate") as conn:
         if args.status:
             rows = status(conn)
             for version, state in rows:
                 print(f"{state:8} {version}")
-            return 1 if any(state == "CHANGED" for _, state in rows) else 0
+            code = 1 if any(state == "CHANGED" for _, state in rows) else 0
+            return _zone_exit(conn, code)
         try:
             done = migrate(conn)
         except ChecksumMismatch as exc:
             print(f"error: {exc}")
             return 1
         print("applied: " + ", ".join(done) if done else "nothing to apply")
-        return 0
+        return _zone_exit(conn, 0)
 
 
 def register(subparsers) -> None:
