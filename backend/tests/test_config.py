@@ -14,7 +14,7 @@ def test_defaults_match_plan_section_3(monkeypatch, tmp_path):
     assert s.http_timeout_seconds == 20
     assert (s.on_time_min_secs, s.on_time_max_secs) == (-60, 300)
     assert s.max_pred_lead_secs == 600
-    assert s.retention_days == 90
+    assert s.retention_days == 10
     assert s.heartbeat_file == Path("/tmp/ctrt-heartbeat")
     assert s.stop_file == Path("/tmp/ctrt-stop")
     assert s.watchdog_secs == 300

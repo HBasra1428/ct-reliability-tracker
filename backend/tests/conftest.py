@@ -11,8 +11,10 @@ import psycopg
 import pytest
 
 from ctrt.config import Settings, get_settings
-from ctrt.migrations.runner import migrate
+from ctrt.migrations.runner import MIGRATIONS_DIR, migrate
 from dbutil import database_url, reset_schema
+
+_REAL_MIGRATIONS = MIGRATIONS_DIR  # tests may monkeypatch runner.MIGRATIONS_DIR
 
 
 @pytest.fixture(autouse=True)
@@ -66,4 +68,4 @@ def empty_db(db_conn):
     reset_schema(db_conn)
     yield db_conn
     reset_schema(db_conn)
-    migrate(db_conn)
+    migrate(db_conn, _REAL_MIGRATIONS)

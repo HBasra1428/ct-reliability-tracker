@@ -42,7 +42,10 @@ def test_checksum_ignores_line_endings(tmp_path):
 
 def test_real_migrations_apply_to_empty_db_and_rerun_is_a_noop(empty_db):
     assert tables(empty_db) == set()
-    assert migrate(empty_db) == ["0001_init"]
+    applied = migrate(empty_db)
+    expected = sorted(p.stem for p in runner.MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
+    assert applied == expected  # every migration file, in order
+    assert expected[0] == "0001_init" and len(expected) >= 3
     assert "observation" in tables(empty_db)
     assert migrate(empty_db) == []
 
@@ -112,7 +115,8 @@ def test_second_runner_waits_for_the_lock(empty_db):
         holder.execute("select pg_advisory_unlock(%s)", (LOCK_KEY,))
         holder.commit()
         thread.join(timeout=15)
-    assert results == [["0001_init"]]
+    expected = sorted(p.stem for p in runner.MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
+    assert results == [expected]
 
 
 def test_cli_migrate_and_status(empty_db, monkeypatch, capsys):
@@ -136,4 +140,32 @@ def test_cli_migrate_reports_changed_file(empty_db, monkeypatch, capsys, tmp_pat
     write(tmp_path, "0001_init.sql", first + "-- edited\n")
     assert main(["migrate"]) == 1
     assert "0001_init" in capsys.readouterr().out
+    assert main(["migrate", "--status"]) == 1
+
+
+def test_zone_rules_agree_between_postgres_and_python(db):
+    runner.check_zone_rules(db)  # passes: this container's tz data matches the pinned tzdata
+
+
+def test_zone_rules_mismatch_names_the_dates(db):
+    from datetime import date
+
+    from ctrt.migrations.runner import ZoneRulesMismatch, _python_offset
+
+    def wrong_in_summer(day):  # pretend Python still believes in Alberta DST (UTC-7 in winter)
+        return (
+            -7 * 3600
+            if day == date(2026, 12, 14) or day == date(2027, 1, 15)
+            else _python_offset(day)
+        )
+
+    with pytest.raises(ZoneRulesMismatch, match=r"2026-12-14.*2027-01-15"):
+        runner.check_zone_rules(db, python_offset=wrong_in_summer)
+
+
+def test_cli_migrate_fails_on_zone_mismatch(empty_db, monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", database_url())
+    monkeypatch.setattr(runner, "_python_offset", lambda day: 0)
+    assert main(["migrate"]) == 1
+    assert "disagree about America/Edmonton" in capsys.readouterr().out
     assert main(["migrate", "--status"]) == 1

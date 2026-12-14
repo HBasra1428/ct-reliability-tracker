@@ -1,0 +1,5 @@
+route_id,service_id,trip_id,trip_headsign,direction_id
+R1-100,WK,T_BUS,Downtown,0
+R2-100,WK,T_LATE,Night Owl,1
+R1-100,WK,T_BLANK,Downtown,0
+R3-100,WE,T_LRT,Somerset,

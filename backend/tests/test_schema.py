@@ -9,12 +9,12 @@ PRIMARY_KEYS = {
     "stop": ["version_id", "stop_id"],
     "trip": ["version_id", "trip_id"],
     "service_day": ["version_id", "service_date", "service_id"],
-    "scheduled_stop_time": ["version_id", "trip_id", "stop_sequence"],
-    "observation": ["service_date", "trip_id", "stop_sequence"],
-    "trip_cancellation": ["service_date", "trip_id"],
+    "trip_schedule": ["trip_idx"],
+    "observation": ["service_date", "trip_idx", "stop_sequence"],
+    "trip_cancellation": ["service_date", "trip_idx"],
     "fetch_log": ["fetched_at"],
     "flush_log": ["flushed_at"],
-    "route_daily_rollup": ["service_date", "route_id", "time_band"],
+    "route_daily_rollup": ["service_date", "route_key", "time_band"],
     "stop_hour_profile": ["stop_id", "day_type", "hour"],
     "schema_migrations": ["version"],
 }
@@ -50,8 +50,10 @@ def test_primary_key(db, table, pk):
     assert primary_key_columns(db, table) == pk
 
 
-def test_migration_0001_is_recorded(db):
-    assert db.execute("select version from schema_migrations").fetchall() == [("0001_init",)]
+def test_migrations_are_recorded(db):
+    versions = [r[0] for r in db.execute("select version from schema_migrations order by 1")]
+    assert versions[0] == "0001_init"
+    assert "0004_compact_s2" in versions
 
 
 def test_observation_requires_delay_unless_skipped(db):
@@ -59,16 +61,22 @@ def test_observation_requires_delay_unless_skipped(db):
         "insert into schedule_version (feed_hash, source_url, start_date, end_date)"
         " values ('h', 'u', '2026-01-01', '2026-12-31')"
     )
+    db.execute(
+        "insert into route (version_id, route_id, route_type)"
+        " select id, 'r1', 3 from schedule_version"
+    )
+    (trip_idx,) = db.execute(
+        "insert into trip (version_id, trip_id, route_id, service_id)"
+        " select id, 't1', 'r1', 's' from schedule_version returning trip_idx"
+    ).fetchone()
 
-    def insert(seq: int, observed, delay, relationship: int):
+    def insert(seq: int, delay, relationship: int):
         db.execute(
-            "insert into observation (service_date, trip_id, stop_sequence, stop_id, route_id,"
-            " version_id, scheduled_arrival, observed_arrival, delay_secs, stop_relationship,"
-            " last_seen_at) values ('2026-12-13', 't1', %s, 's1', 'r1', 1, now(), %s, %s, %s,"
-            " now())",
-            (seq, observed, delay, relationship),
+            "insert into observation (service_date, trip_idx, stop_sequence, delay_secs,"
+            " stop_rel, last_seen_secs) values ('2026-12-13', %s, %s, %s, %s, 0)",
+            (trip_idx, seq, delay, relationship),
         )
 
-    insert(1, None, None, 1)  # SKIPPED: no times is fine
+    insert(1, None, 1)  # SKIPPED: no times is fine
     with pytest.raises(psycopg.errors.CheckViolation):
-        insert(2, None, None, 0)  # SCHEDULED must carry observed_arrival and delay_secs
+        insert(2, None, 0)  # SCHEDULED must carry delay_secs
