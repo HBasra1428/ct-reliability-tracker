@@ -4,9 +4,9 @@ from datetime import date
 
 import psycopg
 
-from ctrt.gtfs_static.sql import ACTIVE_VERSIONS_SQL, VERSION_COVERS_DATE
+from ctrt.gtfs_static.sql import ACTIVE_VERSIONS_SQL, TRIP_LOOKUP_SQL, VERSION_COVERS_DATE
 
-__all__ = ["ACTIVE_VERSIONS_SQL", "VERSION_COVERS_DATE", "active_versions"]
+__all__ = ["ACTIVE_VERSIONS_SQL", "VERSION_COVERS_DATE", "active_versions", "resolve_trips"]
 
 
 def active_versions(conn: psycopg.Connection, service_date: date) -> list[int]:
@@ -18,3 +18,14 @@ def active_versions(conn: psycopg.Connection, service_date: date) -> list[int]:
     """
     rows = conn.execute(ACTIVE_VERSIONS_SQL, {"service_date": service_date}).fetchall()
     return [r[0] for r in rows]
+
+
+def resolve_trips(
+    conn: psycopg.Connection, service_date: date, trip_ids: list[str]
+) -> dict[str, tuple[int, int]]:
+    """``trip_id -> (trip_idx, version_id)`` from the newest version covering ``service_date``
+    that contains the trip. Unknown trip_ids are absent from the result."""
+    rows = conn.execute(
+        TRIP_LOOKUP_SQL, {"service_date": service_date, "trip_ids": list(trip_ids)}
+    ).fetchall()
+    return {t: (idx, v) for t, idx, v in rows}

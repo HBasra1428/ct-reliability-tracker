@@ -46,7 +46,12 @@ def read(name: str) -> str:
 def conn(db):
     """The test connection inside an open transaction, so the importer's own transaction is a
     savepoint and everything is rolled back after the test."""
-    db.execute("select 1")
+    db.execute(
+        "create temp view sst as select t.version_id, t.trip_id, u.seq as stop_sequence,"
+        " st.stop_id, u.secs as arrival_secs from trip_schedule ts join trip t using (trip_idx)"
+        " cross join lateral unnest(ts.stop_sequences, ts.stop_idx, ts.arrival_secs)"
+        " as u(seq, sidx, secs) join stop st on st.stop_idx = u.sidx"
+    )
     return db
 
 
@@ -71,7 +76,7 @@ def test_import_creates_one_version_with_right_counts(conn, tmp_path):
         "stop": 6,
         "trip": 4,
         "service_day": 12,
-        "scheduled_stop_time": 14,
+        "sst": 14,
     }.items():
         assert (
             conn.execute(f"select count(*) from {table} where version_id=%s", (vid,)).fetchone()[0]
@@ -81,7 +86,7 @@ def test_import_creates_one_version_with_right_counts(conn, tmp_path):
         "select start_date, end_date, row_counts from schedule_version where id=%s", (vid,)
     ).fetchone()
     assert (start, end) == (date(2027, 1, 4), date(2027, 1, 15))
-    assert counts["scheduled_stop_time"] == 14
+    assert counts["scheduled_stop_times"] == 14
     assert counts["interpolated"] == 2
     assert counts["arrival_filled_from_departure"] == 1
     assert "elapsed_secs" in counts
@@ -110,7 +115,7 @@ def test_same_zip_is_skipped_and_force_makes_second_version(conn, tmp_path, capl
     assert count(conn, "schedule_version") == 1
 
     before = conn.execute(
-        "select trip_id, stop_sequence, stop_id, arrival_secs from scheduled_stop_time "
+        "select trip_id, stop_sequence, stop_id, arrival_secs from sst "
         "where version_id=%s order by 1,2",
         (first.version_id,),
     ).fetchall()
@@ -124,7 +129,7 @@ def test_same_zip_is_skipped_and_force_makes_second_version(conn, tmp_path, capl
     ]
     assert trips[0] == trips[1] != []
     after = conn.execute(
-        "select trip_id, stop_sequence, stop_id, arrival_secs from scheduled_stop_time "
+        "select trip_id, stop_sequence, stop_id, arrival_secs from sst "
         "where version_id=%s order by 1,2",
         (first.version_id,),
     ).fetchall()
@@ -133,7 +138,7 @@ def test_same_zip_is_skipped_and_force_makes_second_version(conn, tmp_path, capl
 
 def test_dry_run_writes_nothing(conn, tmp_path):
     res = do_import(conn, make_zip(tmp_path), dry_run=True)
-    assert res.status == "dry-run" and res.row_counts["scheduled_stop_time"] == 14
+    assert res.status == "dry-run" and res.row_counts["scheduled_stop_times"] == 14
     assert count(conn, "schedule_version") == 0
 
 
@@ -196,7 +201,7 @@ def test_after_midnight_time_stored_as_secs(conn, tmp_path):
     do_import(conn, make_zip(tmp_path))
     rows = dict(
         conn.execute(
-            "select stop_sequence, arrival_secs from scheduled_stop_time where trip_id='T_LATE'"
+            "select stop_sequence, arrival_secs from sst where trip_id='T_LATE'"
         ).fetchall()
     )
     assert rows == {1: 23 * 3600 + 50 * 60, 2: 88800, 3: 25 * 3600 + 10 * 60 + 5}
@@ -206,7 +211,7 @@ def test_blank_times_filled_and_interpolated_by_distance(conn, tmp_path):
     do_import(conn, make_zip(tmp_path))
     rows = dict(
         conn.execute(
-            "select stop_sequence, arrival_secs from scheduled_stop_time where trip_id='T_BLANK'"
+            "select stop_sequence, arrival_secs from sst where trip_id='T_BLANK'"
         ).fetchall()
     )
     assert rows[1] == 28800  # 08:00:00
@@ -241,7 +246,7 @@ def assert_rejected(conn, z, match):
     with pytest.raises(ValidationError, match=match):
         do_import(conn, z)
     assert count(conn, "schedule_version") == 0
-    assert count(conn, "scheduled_stop_time") == 0
+    assert count(conn, "sst") == 0
     assert count(conn, "route") == 0
 
 
@@ -264,9 +269,10 @@ def test_columns_are_found_by_name_not_position(conn, tmp_path):
     )
     z = make_zip(tmp_path, {"stop_times.txt": shuffled})
     do_import(conn, z)
-    assert dict(
-        conn.execute("select stop_sequence, arrival_secs from scheduled_stop_time").fetchall()
-    ) == {1: 28800, 2: 29400}
+    assert dict(conn.execute("select stop_sequence, arrival_secs from sst").fetchall()) == {
+        1: 28800,
+        2: 29400,
+    }
 
 
 def test_orphan_stop_time_trip_rejected(conn, tmp_path):
@@ -289,14 +295,26 @@ def test_empty_stop_times_rejected(conn, tmp_path):
     assert_rejected(conn, make_zip(tmp_path, {"stop_times.txt": header}), "no rows")
 
 
-def test_failure_during_load_rolls_back(conn, tmp_path):
-    # duplicate (trip, seq): passes validation, violates the primary key mid-COPY
+def test_duplicate_stop_sequence_rejected(conn, tmp_path):
     bad = read("stop_times.txt") + "T_BUS,09:00:00,09:00:00,S1,1,0,1\n"
-    z = make_zip(tmp_path, {"stop_times.txt": bad})
-    with pytest.raises(Exception, match=r"duplicate key|unique"):
-        do_import(conn, z)
-    conn.rollback()  # the failed statement aborted the outer test transaction
+    assert_rejected(conn, make_zip(tmp_path, {"stop_times.txt": bad}), "duplicate stop_sequence")
+
+
+def test_failure_during_load_rolls_back(conn, tmp_path, monkeypatch):
+    import ctrt.gtfs_static.importer as imp
+
+    real = imp.copy_rows
+
+    def boom(cur, table, *a, **k):
+        if table == "trip_schedule":
+            raise RuntimeError("disk full")
+        return real(cur, table, *a, **k)
+
+    monkeypatch.setattr(imp, "copy_rows", boom)
+    with pytest.raises(RuntimeError, match="disk full"):
+        do_import(conn, make_zip(tmp_path))
     assert count(conn, "schedule_version") == 0
+    assert count(conn, "trip") == 0
 
 
 def test_ungrouped_stop_times_still_load(conn, tmp_path):
@@ -305,8 +323,8 @@ def test_ungrouped_stop_times_still_load(conn, tmp_path):
     moved = [lines[0], *lines[2:], lines[1]]
     z = make_zip(tmp_path, {"stop_times.txt": "\n".join(moved) + "\n"})
     res = do_import(conn, z)
-    assert res.row_counts["scheduled_stop_time"] == 14
-    assert count(conn, "scheduled_stop_time") == 14
+    assert res.row_counts["scheduled_stop_times"] == 14
+    assert count(conn, "sst") == 14
 
 
 def test_not_a_zip_rejected(conn, tmp_path):
@@ -338,12 +356,20 @@ def test_active_versions_newest_first_and_inclusive(conn):
     assert active_versions(conn, date(2027, 2, 16)) == []
 
 
+def add_trip(conn, vid):
+    conn.execute("insert into route (version_id, route_id, route_type) values (%s, 'r', 3)", (vid,))
+    return conn.execute(
+        "insert into trip (version_id, trip_id, route_id, service_id) "
+        "values (%s, 't', 'r', 's') returning trip_idx",
+        (vid,),
+    ).fetchone()[0]
+
+
 def add_observation(conn, vid):
     conn.execute(
-        "insert into observation (service_date, trip_id, stop_sequence, stop_id, route_id, "
-        "version_id, scheduled_arrival, observed_arrival, delay_secs, stop_relationship, "
-        "last_seen_at) values ('2027-01-01','t',1,'s','r',%s,now(),now(),0,0,now())",
-        (vid,),
+        "insert into observation (service_date, trip_idx, stop_sequence, delay_secs, stop_rel, "
+        "last_seen_secs) values ('2027-01-01', %s, 1, 0, 0, 0)",
+        (add_trip(conn, vid),),
     )
 
 
@@ -357,9 +383,9 @@ def test_prune_rules(conn):
     assert newest_expired > active  # newest by id, though its range is in the past
     add_observation(conn, old_obs)
     conn.execute(
-        "insert into trip_cancellation (service_date, trip_id, route_id, version_id, "
-        "first_seen_at, last_seen_at) values ('2027-03-02','t','r',%s,now(),now())",
-        (old_cancel,),
+        "insert into trip_cancellation (service_date, trip_idx, first_seen_at, last_seen_at) "
+        "values ('2027-03-02', %s, now(), now())",
+        (add_trip(conn, old_cancel),),
     )
     conn.execute(
         "insert into route (version_id, route_id, route_type) values (%s, 'r', 3)", (old_free,)
@@ -371,7 +397,9 @@ def test_prune_rules(conn):
     assert prune_schedules(conn, today) == [old_free]
     remaining = {r[0] for r in conn.execute("select id from schedule_version")}
     assert remaining == {old_obs, old_cancel, active, newest_expired}
-    assert count(conn, "route") == 0  # cascaded
+    assert conn.execute(
+        "select count(*) from route where version_id=%s", (old_free,)
+    ).fetchone() == (0,)  # cascaded
 
     # the active version is kept even when an even newer one exists
     assert prune_schedules(conn, today) == []

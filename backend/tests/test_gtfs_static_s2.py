@@ -1,0 +1,194 @@
+"""S2 layout (migration 0004): conversion of the old layout, the view, and the trip lookup."""
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from ctrt import timeutil
+from ctrt.gtfs_static import resolve_trips
+from ctrt.gtfs_static.sql import STOP_LOOKUP_SQL
+from ctrt.migrations import runner
+from test_gtfs_static import do_import, make_zip
+
+TZ = "America/Edmonton"
+
+
+def seed_trip(conn, trip_id="t1", vid=None, seqs=(1, 3, 7), secs=(3600, 88800, 90600)):
+    """One version/route/3 stops/trip + trip_schedule in the S2 layout."""
+    if vid is None:
+        vid = conn.execute(
+            "insert into schedule_version (feed_hash, source_url, start_date, end_date) "
+            "values (%s, 'x', '2027-01-01', '2027-03-31') returning id",
+            (f"h-{trip_id}",),
+        ).fetchone()[0]
+        conn.execute(
+            "insert into route (version_id, route_id, short_name, route_type) "
+            "values (%s, 'R-1', '9', 3)",
+            (vid,),
+        )
+        for s in ("a", "b", "c"):
+            conn.execute(
+                "insert into stop (version_id, stop_id, name) values (%s, %s, %s)",
+                (vid, s, s.upper()),
+            )
+    sidx = [
+        r[0]
+        for r in conn.execute(
+            "select stop_idx from stop where version_id=%s order by stop_id", (vid,)
+        )
+    ]
+    tidx = conn.execute(
+        "insert into trip (version_id, trip_id, route_id, service_id) "
+        "values (%s, %s, 'R-1', 's') returning trip_idx",
+        (vid, trip_id),
+    ).fetchone()[0]
+    conn.execute(
+        "insert into trip_schedule values (%s, %s, %s, %s)", (tidx, list(seqs), sidx, list(secs))
+    )
+    return vid, tidx
+
+
+def test_importer_writes_arrays(db, tmp_path):
+    db.execute("select 1")
+    vid = do_import(db, make_zip(tmp_path)).version_id
+    ts = db.execute(
+        "select t.trip_id, ts.stop_sequences, ts.arrival_secs, "
+        "(select array_agg(st.stop_id order by x.o) from unnest(ts.stop_idx) with ordinality "
+        " as x(i, o) join stop st on st.stop_idx = x.i) "
+        "from trip_schedule ts join trip t using (trip_idx) where t.version_id=%s order by 1",
+        (vid,),
+    ).fetchall()
+    by = {r[0]: r[1:] for r in ts}
+    assert len(by) == 4
+    assert by["T_LATE"] == ([1, 2, 3], [85800, 88800, 90605], ["S4", "S5", "S6"])
+    assert by["T_BLANK"][1] == [28800, 28926, 29430, 29715, 30000]
+
+
+def test_view_scheduled_arrival_matches_timeutil_over_24h(db):
+    _, tidx = seed_trip(db)
+    for d in (date(2027, 1, 12), date(2027, 3, 14), date(2026, 11, 1)):
+        db.execute("insert into observation values (%s, %s, 3, 120, 0, 1, 88000)", (d, tidx))
+    rows = db.execute(
+        "select service_date, scheduled_secs, scheduled_arrival, observed_arrival, "
+        "lead_secs, stop_id, route_key, trip_id from ctrt_observation_v order by 1"
+    ).fetchall()
+    assert len(rows) == 3
+    for d, secs, sched, obs, lead, stop, key, trip in rows:
+        assert secs == 88800  # 24:40:00, the stop with stop_sequence 3
+        assert sched == timeutil.scheduled_ts(d, 88800, TZ)
+        assert obs == timeutil.scheduled_ts(d, 88920, TZ)
+        assert lead == 88800 + 120 - 88000
+        assert (stop, key, trip) == ("b", "9", "t1")
+
+
+def test_view_skipped_has_no_observed_time(db):
+    _, tidx = seed_trip(db)
+    db.execute("insert into observation values ('2027-01-12', %s, 7, null, 1, 1, 0)", (tidx,))
+    row = db.execute(
+        "select delay_secs, observed_arrival, scheduled_secs, stop_id from ctrt_observation_v"
+    ).fetchone()
+    assert row == (None, None, 90600, "c")
+
+
+def test_trip_lookup_newest_covering_version_and_positions(db):
+    v1, t1 = seed_trip(db, "t1")
+    db.execute("update schedule_version set end_date='2027-01-31' where id=%s", (v1,))
+    v2, t2 = seed_trip(db, "t1", vid=None, secs=(100, 200, 300))  # same trip_id, newer version
+    db.execute("update schedule_version set start_date='2027-01-20' where id=%s", (v2,))
+    v3, _ = seed_trip(db, "other")
+
+    assert resolve_trips(db, date(2027, 1, 10), ["t1", "nope"]) == {"t1": (t1, v1)}
+    assert resolve_trips(db, date(2027, 1, 25), ["t1"]) == {"t1": (t2, v2)}  # both cover: newest
+    assert resolve_trips(db, date(2027, 2, 15), ["t1", "other"]) == {
+        "t1": (t2, v2),
+        "other": (resolve_trips(db, date(2027, 2, 15), ["other"])["other"][0], v3),
+    }
+
+    # non-contiguous stop_sequence: seq 7 is position 3, seq 2 does not exist
+    q = dict(service_date=date(2027, 1, 10), trip_id="t1")
+    idx, ver, pos, secs, _ = db.execute(STOP_LOOKUP_SQL, {**q, "stop_sequence": 7}).fetchone()
+    assert (idx, ver, pos, secs) == (t1, v1, 3, 90600)
+    assert db.execute(STOP_LOOKUP_SQL, {**q, "stop_sequence": 3}).fetchone()[3] == 88800
+    assert db.execute(STOP_LOOKUP_SQL, {**q, "stop_sequence": 2}).fetchone()[2:4] == (None, None)
+    assert (
+        db.execute(STOP_LOOKUP_SQL, {**q, "trip_id": "zzz", "stop_sequence": 1}).fetchone() is None
+    )
+
+
+def test_migration_converts_old_layout(empty_db, tmp_path):
+    """Apply 0001+0002, populate the OLD layout, then 0004: arrays hold identical times."""
+    old = tmp_path / "old"
+    old.mkdir()
+    for name in ("0001_init.sql", "0002_schedule_version_force.sql"):
+        (old / name).write_bytes((runner.MIGRATIONS_DIR / name).read_bytes())
+    runner.migrate(empty_db, old)
+    c = empty_db
+    c.execute(
+        "insert into schedule_version (id, feed_hash, source_url, start_date, end_date) "
+        "values (1,'h','x','2027-01-01','2027-03-31'), (2,'h2','x','2027-04-01','2027-06-30')"
+    )
+    for v in (1, 2):
+        c.execute("insert into route (version_id, route_id, route_type) values (%s,'R',3)", (v,))
+        for s in ("a", "b", "c"):
+            c.execute("insert into stop (version_id, stop_id, name) values (%s,%s,'n')", (v, s))
+        for t in ("t1", "t2"):
+            c.execute(
+                "insert into trip (version_id, trip_id, route_id, service_id) "
+                "values (%s,%s,'R','s')",
+                (v, t),
+            )
+    rows = [  # (version, trip, seq, stop, secs); t1: non-contiguous, after midnight, unordered
+        (1, "t1", 7, "c", 90600),
+        (1, "t1", 1, "a", 3600),
+        (1, "t1", 3, "b", 88800),
+        (1, "t2", 1, "a", 100),
+        (1, "t2", 2, "c", 200),
+        (2, "t1", 1, "b", 5),
+        (2, "t1", 2, "a", 6),
+    ]
+    for r in rows:
+        c.execute(
+            "insert into scheduled_stop_time values (%s,%s,%s,%s,%s)",
+            (r[0], r[1], r[3] and r[2], r[3], r[4]),
+        )
+    c.commit()
+
+    assert runner.migrate(c) == ["0004_compact_s2"]
+    got = c.execute(
+        "select t.version_id, t.trip_id, u.seq, st.stop_id, u.secs "
+        "from trip_schedule ts join trip t using (trip_idx) "
+        "cross join lateral unnest(ts.stop_sequences, ts.stop_idx, ts.arrival_secs) "
+        "as u(seq, sidx, secs) join stop st on st.stop_idx = u.sidx"
+    ).fetchall()
+    assert sorted(got) == sorted((v, t, s, st, secs) for v, t, s, st, secs in rows)
+    arr = c.execute(
+        "select stop_sequences, arrival_secs from trip_schedule ts join trip t "
+        "using (trip_idx) where version_id=1 and trip_id='t1'"
+    ).fetchone()
+    assert arr == ([1, 3, 7], [3600, 88800, 90600])  # ordered by stop_sequence
+    assert c.execute("select to_regclass('scheduled_stop_time')").fetchone() == (None,)
+    # same trip_id in two versions gets two distinct, stable trip_idx values
+    assert c.execute("select count(distinct trip_idx) from trip").fetchone() == (4,)
+
+
+def test_migration_refuses_nonempty_observation(empty_db, tmp_path):
+    old = tmp_path / "old"
+    old.mkdir()
+    for name in ("0001_init.sql", "0002_schedule_version_force.sql"):
+        (old / name).write_bytes((runner.MIGRATIONS_DIR / name).read_bytes())
+    runner.migrate(empty_db, old)
+    empty_db.execute(
+        "insert into schedule_version (id, feed_hash, source_url, start_date, end_date)"
+        " values (1,'h','x','2027-01-01','2027-03-31')"
+    )
+    empty_db.execute(
+        "insert into observation (service_date, trip_id, stop_sequence, stop_id, route_id, "
+        "version_id, scheduled_arrival, stop_relationship, last_seen_at, observed_arrival, "
+        "delay_secs) values ('2027-01-01','t',1,'s','r',1,now(),0,now(),now(),0)"
+    )
+    empty_db.commit()
+    with pytest.raises(Exception, match="non-empty"):
+        runner.migrate(empty_db)
+    empty_db.rollback()
+    assert isinstance(Path(runner.MIGRATIONS_DIR), Path)

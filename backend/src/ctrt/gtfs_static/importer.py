@@ -233,8 +233,8 @@ def stop_time_rows(
     stats: StopTimeStats,
     *,
     group_all: bool = False,
-) -> Iterator[tuple[str, int, str, int]]:
-    """Yield validated, resolved ``(trip_id, stop_sequence, stop_id, arrival_secs)`` rows.
+) -> Iterator[tuple[str, list[tuple[int, str, int]]]]:
+    """Yield validated, resolved ``(trip_id, [(stop_sequence, stop_id, arrival_secs), ...])``.
 
     Streams from the zip, buffering one trip at a time (rows of a trip are normally contiguous).
     If a trip reappears after another trip, raises ``_Ungrouped`` unless ``group_all`` is set, in
@@ -280,12 +280,17 @@ def stop_time_rows(
                 raise ValidationError(f"stop_times.txt line {lineno}: {exc}") from None
             return trip_id, (seq, stop_id, arr, dep, dist)
 
-        def emit(trip_id: str, buf: list) -> Iterator[tuple[str, int, str, int]]:
+        def emit(trip_id: str, buf: list) -> Iterator[tuple[str, list[tuple[int, str, int]]]]:
             buf.sort(key=lambda r: r[0])
+            for a, b in itertools.pairwise(buf):
+                if a[0] == b[0]:
+                    raise ValidationError(
+                        f"stop_times.txt: trip {trip_id}: duplicate stop_sequence {a[0]}"
+                    )
             stats.trips += 1
-            for seq, stop_id, secs in resolve_trip_times(trip_id, buf, stats):
-                stats.rows += 1
-                yield trip_id, seq, stop_id, secs
+            resolved = resolve_trip_times(trip_id, buf, stats)
+            stats.rows += len(resolved)
+            yield trip_id, resolved
 
         if group_all:
             groups: dict[str, list] = {}
@@ -539,7 +544,8 @@ def import_zip(
             "stop": len(feed.stops),
             "trip": len(feed.trips),
             "service_day": len(feed.service_days),
-            "scheduled_stop_time": stats.rows,
+            "trip_schedule": stats.trips,
+            "scheduled_stop_times": stats.rows,
             "arrival_filled_from_departure": stats.filled_from_departure,
             "interpolated": stats.interpolated,
         }
@@ -578,25 +584,40 @@ def import_zip(
                 ["version_id", "service_date", "service_id"],
                 ((vid, d, s) for d, s in feed.service_days),
             )
+            # trip_idx / stop_idx are serials assigned by the inserts above.
+            cur.execute("select trip_id, trip_idx from trip where version_id = %s", (vid,))
+            trip_idx = dict(cur.fetchall())
+            cur.execute("select stop_id, stop_idx from stop where version_id = %s", (vid,))
+            stop_idx = dict(cur.fetchall())
+
+            def schedule_rows():
+                for trip, resolved in stop_time_rows(
+                    zf, feed.trip_route, feed.stop_ids, load_stats, group_all=group_all
+                ):
+                    yield (
+                        trip_idx[trip],
+                        [r[0] for r in resolved],
+                        [stop_idx[r[1]] for r in resolved],
+                        [r[2] for r in resolved],
+                    )
+
             n = copy_rows(
                 cur,
-                "scheduled_stop_time",
-                ["version_id", "trip_id", "stop_sequence", "stop_id", "arrival_secs"],
-                (
-                    (vid, trip, seq, stop, secs)
-                    for trip, seq, stop, secs in stop_time_rows(
-                        zf, feed.trip_route, feed.stop_ids, load_stats, group_all=group_all
-                    )
-                ),
+                "trip_schedule",
+                ["trip_idx", "stop_sequences", "stop_idx", "arrival_secs"],
+                schedule_rows(),
             )
-            if n != stats.rows:
-                raise RuntimeError(f"loaded {n} stop_times rows but validated {stats.rows}")
+            if n != stats.trips or load_stats.rows != stats.rows:
+                raise RuntimeError(
+                    f"loaded {n} trips / {load_stats.rows} stop times, validated "
+                    f"{stats.trips} / {stats.rows}"
+                )
             counts["elapsed_secs"] = round(time.monotonic() - t0, 1)
             cur.execute(
                 "update schedule_version set row_counts = %s::jsonb where id = %s",
                 (json.dumps(counts), vid),
             )
-            for table in ("route", "stop", "trip", "service_day", "scheduled_stop_time"):
+            for table in ("route", "stop", "trip", "service_day", "trip_schedule"):
                 cur.execute(f"analyze {table}")
         log.info("imported version %d in %.1fs: %s", vid, counts["elapsed_secs"], counts)
         return ImportResult("imported", vid, feed_hash, counts)

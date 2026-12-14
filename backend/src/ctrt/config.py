@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     on_time_min_secs: int = -60
     on_time_max_secs: int = 300  # inclusive
     max_pred_lead_secs: int = 600
-    retention_days: int = 90
+    retention_days: int = 10
     heartbeat_file: Path = Path("/tmp/ctrt-heartbeat")
     stop_file: Path = Path("/tmp/ctrt-stop")
     watchdog_secs: int = 300

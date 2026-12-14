@@ -18,8 +18,10 @@ select v.id
 from schedule_version v
 where v.id <> (select max(id) from schedule_version)
   and v.end_date < %(today)s
-  and not exists (select 1 from observation o where o.version_id = v.id)
-  and not exists (select 1 from trip_cancellation c where c.version_id = v.id)
+  and not exists (select 1 from observation o join trip t on t.trip_idx = o.trip_idx
+                  where t.version_id = v.id)
+  and not exists (select 1 from trip_cancellation c join trip t on t.trip_idx = c.trip_idx
+                  where t.version_id = v.id)
 order by v.id
 """
 
