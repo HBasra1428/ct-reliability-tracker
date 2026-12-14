@@ -145,6 +145,8 @@ Interpretation (corrected): the 502 is **not** a local proxy. A raw socket reque
 
 The user's iPhone on cellular (independent of the PC) was also tested around 01:40 UTC and returned the same "Connection timed out" page, confirming an upstream backend outage (not our network). An earlier cellular check, reported by the lead before this, had worked, so the outage is intermittent or began between the two checks.
 
+Probe job summary (90 probes, every ~2 min, 01:23–04:36 UTC): 37 × HTTP 502 from the City edge (01:23–02:37), then 53 × no connection (code 000, 02:39–04:36), consistent with the PC having left the hotspot for the home network, whose route to the host times out (see first row). No HTTP 200 was ever received; no snapshots were captured; total bytes downloaded from the feed: 0 (only 219-byte 502 bodies).
+
 Captures made over the metered hotspot will be labelled as such here, with total bytes downloaded.
 
 ## 3. Realtime feed: NOT MEASURED (blocked, see status above)
