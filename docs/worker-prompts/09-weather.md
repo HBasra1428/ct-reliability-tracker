@@ -4,6 +4,8 @@
 
 ---
 
+> **Schema note (Gate A, 2026-12-14):** the compact layout S2 in `docs/plan.md` §4a supersedes the column lists below for `observation`, `trip_cancellation`, `scheduled_stop_time` (now `trip_schedule`) and `route_daily_rollup` (`route_key`, `smallint[]` histogram). Wherever this prompt names an old column (`scheduled_arrival`, `observed_arrival`, `last_seen_at`, `route_id` on observations), use its §4a equivalent or the `ctrt_observation_v` view instead.
+
 You are the senior data engineer adding the feature most likely to be shared: *what does a −30° snap or a snowfall day do to Calgary Transit's on-time performance?* Read `spec.md` (the weather paragraph in "Features" and the optional third source in "Data sources"), `docs/plan.md` §2–§5, and `docs/methodology.md`.
 
 ## Your files

@@ -4,6 +4,8 @@
 
 ---
 
+> **Schema note (Gate A, 2026-12-14):** the compact layout S2 in `docs/plan.md` §4a supersedes the column lists below for `observation`, `trip_cancellation`, `scheduled_stop_time` (now `trip_schedule`) and `route_daily_rollup` (`route_key`, `smallint[]` histogram). Wherever this prompt names an old column (`scheduled_arrival`, `observed_arrival`, `last_seen_at`, `route_id` on observations), use its §4a equivalent or the `ctrt_observation_v` view instead.
+
 You are the senior engineer responsible for the most important component of the Calgary Transit reliability tracker. The collector is the only part that runs continuously, and every day it is down is history that can never be recovered. Read `spec.md` (especially "Core calculation", "The database constraint that shapes the collector" and all five pitfalls), `docs/plan.md` (§1 D5 and D6, §3, §4) and `docs/feed-findings.md` before writing code. Where W0's findings contradict an assumption below, follow the findings and note it.
 
 ## Your files
