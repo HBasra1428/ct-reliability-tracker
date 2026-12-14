@@ -30,7 +30,7 @@ Everything in the scaffold **except** W0's files (`notebooks/`, `docs/feed-findi
    - `scheduled_ts(service_date, secs, tz) -> datetime`
    - `parse_service_date("20261213") -> date`
    - `service_hour(service_date, ts, tz) -> int` (hours since anchor, so may be > 23), `time_band(hour) -> int` per plan §4 bands, `day_type(service_date) -> 0|1`
-   Tests must include: **both 2026 DST transitions in America/Edmonton** (2026-03-08 and 2026-11-01: check the 23 h and 25 h days with times 01:30, 02:30, 03:30 and 25:30), a 24:40:00 trip on a Saturday service day landing on Sunday 00:40 local, and round-trips. Use `zoneinfo`, not pytz.
+   Tests must include: **the 2026-03-08 spring-forward in America/Edmonton** (the 23 h day, with times 01:30, 02:30, 03:30 and 25:30), and **a 25 h fall-back day on America/Denver 2026-11-01**. Since tzdata 2026f, Alberta stays on UTC−6 permanently after 2026-03-08, so Edmonton has no fall-back. Also pin Edmonton = UTC−6 on 2026-12-14. Nothing may hardcode an offset, a 24:40:00 trip on a Saturday service day landing on Sunday 00:40 local, and round-trips. Use `zoneinfo`, not pytz.
 
 6. **`ctrt/cli.py`**: an argparse-based dispatcher with subcommand registration so other workers add `import-schedule`, `collect`, `rollup`, `report`, `prune`, `export`, `check-freshness` without merge conflicts. One `register(subparsers)` function per module, imported in a single list in `cli.py`. Stub the not-yet-built commands with a clear "not implemented (W<n>)" message.
 

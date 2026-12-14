@@ -48,7 +48,7 @@ The full nightly job finishes in **< 2 min** for one day on Neon's smallest comp
 - Print bytes reclaimed (before/after `pg_total_relation_size`). Note that Postgres only reuses the space; mention `VACUUM` in the runbook note.
 
 ## Workflow `.github/workflows/rollup.yml`
-Cron `40 10 * * *` (≈ 03:40–04:40 Calgary depending on DST, after the service day's after-midnight trips finish), plus `workflow_dispatch` with `from`/`to` inputs for backfill. Steps: migrate, rollup, prune. `concurrency: rollup`. Timeout 15 min. Name the workflow exactly `nightly-rollup`: W6's `publish.yml` triggers on its successful completion (`workflow_run`), so rollup, export and deploy happen in one short Neon wake per night.
+Cron `40 10 * * *` (04:40 Calgary, now permanently UTC−6; after the service day's after-midnight trips finish), plus `workflow_dispatch` with `from`/`to` inputs for backfill. Steps: migrate, rollup, prune. `concurrency: rollup`. Timeout 15 min. Name the workflow exactly `nightly-rollup`: W6's `publish.yml` triggers on its successful completion (`workflow_run`), so rollup, export and deploy happen in one short Neon wake per night.
 
 ## `docs/methodology.md` (draft; W8 polishes)
 Plain language, for the site's methodology page: what "delay" means (last prediction before arrival, a **proxy, not a measurement**, with the spec's caveat), the on-time window, time bands, the low-confidence exclusion and how many rows it removes, how cancellations and missing trips are counted and why (survivorship bias), what coverage means, service-day handling, and what's excluded (ADDED trips).

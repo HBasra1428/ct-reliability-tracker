@@ -268,7 +268,7 @@ create table schema_migrations (
 
 **Histogram bins** (`delay_hist`, 42 ints): bin 0 = delay < −600 s; bins 1–40 = `[−600 + 60·(i−1), −600 + 60·i)`; bin 41 = ≥ +1800 s. Exactly one implementation of the edges (`ctrt/rollup/hist.py`) is shared by the rollup and the export.
 
-**Scheduled timestamp rule (pitfall #2):** `scheduled = (local noon on service_date) − 12h + arrival_secs`, in `AGENCY_TZ`. This is the GTFS definition and is correct on 23- and 25-hour DST days. It lives in `ctrt.timeutil` and nowhere else.
+**Scheduled timestamp rule (pitfall #2):** `scheduled = (local noon on service_date) − 12h + arrival_secs`, in `AGENCY_TZ`. This is the GTFS definition and is correct on 23- and 25-hour DST days. It lives in `ctrt.timeutil` and nowhere else. **Note (tzdata 2026f):** America/Edmonton moved to permanent UTC−6 on 2026-03-08, so the collected data will see no DST transitions. Code must still go through `zoneinfo` + a pinned `tzdata` (no hardcoded offsets), and tests cover the 25 h case on America/Denver.
 
 ## 5. Static API contract (`/data/*.json`, generated nightly, served by GitHub Pages)
 
