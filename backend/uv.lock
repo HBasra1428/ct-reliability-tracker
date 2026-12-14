@@ -184,7 +184,7 @@ requires-dist = [
     { name = "psycopg-pool" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pydantic-settings" },
-    { name = "tzdata" },
+    { name = "tzdata", specifier = ">=2026.6" },
 ]
 
 [package.metadata.requires-dev]

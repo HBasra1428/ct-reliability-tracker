@@ -31,12 +31,12 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       # Service containers are Linux-only on GitHub Actions, so start Postgres by hand there.
-      - name: Start Postgres 16 (Linux)
+      - name: Start Postgres 18 (Linux)
         if: runner.os == 'Linux'
         run: |
           docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
             -e POSTGRES_DB=ctrt_test --health-cmd "pg_isready -U postgres" \
-            --health-interval 2s --health-retries 30 postgres:16
+            --health-interval 2s --health-retries 30 postgres:18
           for i in $(seq 1 60); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' pg)" = healthy ] && exit 0
             sleep 1

@@ -247,3 +247,14 @@ def test_time_band(hour, band):
 
 def test_day_type():
     assert [day_type(date(2026, 12, d)) for d in range(7, 14)] == [0, 0, 0, 0, 0, 1, 1]
+
+
+def test_edmonton_is_utc_minus_6_after_2026_03_08():
+    """Pins tzdata >= 2026f (permanent daylight time). An older tzdata would give UTC-7 here."""
+    d = date(2026, 12, 14)
+    assert service_day_anchor(d, TZ) == utc(2026, 12, 14, 6)  # local midnight = 06:00Z
+    assert scheduled_ts(d, 8 * 3600, TZ) == utc(2026, 12, 14, 14)
+    assert datetime(2026, 12, 14, 12, tzinfo=LOCAL).utcoffset() == timedelta(hours=-6)
+    # no fall-back on 2026-11-01 in Edmonton: a 24 h day
+    nov1 = service_day_anchor(date(2026, 11, 2), TZ) - service_day_anchor(date(2026, 11, 1), TZ)
+    assert nov1 == timedelta(hours=24)
