@@ -17,10 +17,15 @@ from dbutil import database_url, reset_schema
 
 @pytest.fixture(autouse=True)
 def _fresh_settings(monkeypatch):
-    """Settings are cached; give every test a clean slate and no ambient env."""
+    """Settings are cached; give every test a clean slate and no ambient env.
+
+    That includes a developer's ``backend/.env``: it holds a real (Neon) DATABASE_URL, and
+    tests must never read it. Tests that want env values set them with monkeypatch.
+    """
     for name in list(os.environ):
         if name in {n.upper() for n in Settings.model_fields}:
             monkeypatch.delenv(name)
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
