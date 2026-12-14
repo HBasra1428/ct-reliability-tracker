@@ -42,7 +42,8 @@ def test_checksum_ignores_line_endings(tmp_path):
 
 def test_real_migrations_apply_to_empty_db_and_rerun_is_a_noop(empty_db):
     assert tables(empty_db) == set()
-    assert migrate(empty_db) == ["0001_init"]
+    applied = migrate(empty_db)
+    assert applied[0] == "0001_init"  # later numbered files (0002 ...) also apply
     assert "observation" in tables(empty_db)
     assert migrate(empty_db) == []
 
@@ -112,7 +113,7 @@ def test_second_runner_waits_for_the_lock(empty_db):
         holder.execute("select pg_advisory_unlock(%s)", (LOCK_KEY,))
         holder.commit()
         thread.join(timeout=15)
-    assert results == [["0001_init"]]
+    assert len(results) == 1 and results[0][0] == "0001_init"
 
 
 def test_cli_migrate_and_status(empty_db, monkeypatch, capsys):

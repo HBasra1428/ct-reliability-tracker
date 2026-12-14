@@ -1,0 +1,4 @@
+route_id,agency_id,route_short_name,route_long_name,route_type,route_color
+R1-100,CT,1,Bridgeland,3,
+R2-100,CT,2,Mount Pleasant,3,FF0000
+R3-100,CT,201,Red Line,0,E31837
