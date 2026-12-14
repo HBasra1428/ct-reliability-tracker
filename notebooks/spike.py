@@ -1,0 +1,523 @@
+"""W0 spike: feed fetch/decode, static GTFS profile, hand-computed delays, polling.
+
+Throwaway deps, never added to backend/pyproject.toml. Run with:
+
+    uv run --python 3.12 --with gtfs-realtime-bindings --with httpx --with polars \
+        python notebooks/spike.py <command> [args]
+
+Commands (see each function's docstring):
+    fetch      one GET of the RT feed: headers, ETag/304 test, decoded header
+    static     download + profile the static GTFS zip
+    delays     join one snapshot to stop_times and print >= 10 real delays
+    poll       poll the RT feed every N s (>= 30), saving raw .pb files + a CSV log
+    analyze    characterise the polled snapshots (field presence, cadence, passed stops...)
+    storage    storage projection inputs (distinct trip-stops, scaling)
+    fixtures   pick 3-5 snapshots and build backend/tests/fixtures/gtfs-mini
+
+All scratch data (raw snapshots, the static zip) lives in $SPIKE_DIR, outside the repo.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import os
+import sys
+import time
+import zipfile
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import httpx
+from google.transit import gtfs_realtime_pb2 as rt
+
+FEED_URL = "http://transitdata.calgary.ca/ctransit/tripupdates.pb"
+SCHEDULE_URL = "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
+UA = "ct-reliability-tracker/0.1"
+TZ = ZoneInfo("America/Edmonton")
+UTC = timezone.utc
+
+SPIKE_DIR = Path(os.environ.get("SPIKE_DIR", Path.home() / "ctrt-spike-scratch"))
+SNAPS = SPIKE_DIR / "snaps"
+STATIC = SPIKE_DIR / "static"
+REPO = Path(__file__).resolve().parent.parent
+
+TRIP_REL = {0: "SCHEDULED", 1: "ADDED", 2: "UNSCHEDULED", 3: "CANCELED", 5: "REPLACEMENT", 6: "DUPLICATED", 7: "DELETED"}
+STOP_REL = {0: "SCHEDULED", 1: "SKIPPED", 2: "NO_DATA", 3: "UNSCHEDULED"}
+
+
+def fmt_ts(ts: int) -> str:
+    return (
+        datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+        + " / "
+        + datetime.fromtimestamp(ts, TZ).strftime("%a %Y-%m-%d %H:%M:%S %Z")
+    )
+
+
+def get_feed(client: httpx.Client, headers: dict | None = None) -> httpx.Response:
+    return client.get(FEED_URL, headers={"User-Agent": UA, **(headers or {})}, timeout=20)
+
+
+def decode(content: bytes) -> rt.FeedMessage:
+    m = rt.FeedMessage()
+    m.ParseFromString(content)
+    return m
+
+
+# --------------------------------------------------------------------------- fetch
+def cmd_fetch() -> None:
+    """Task 1: fetch, decode, print header + HTTP headers, test conditional GET."""
+    with httpx.Client() as c:
+        r = get_feed(c)
+        print("HTTP", r.status_code, "bytes", len(r.content))
+        for k, v in r.headers.items():
+            print(f"  {k}: {v}")
+        m = decode(r.content)
+        h = m.header
+        now = int(time.time())
+        print("gtfs_realtime_version:", h.gtfs_realtime_version)
+        print("incrementality:", rt.FeedHeader.Incrementality.Name(h.incrementality))
+        print("timestamp:", h.timestamp, fmt_ts(h.timestamp))
+        print("age vs now (s):", now - h.timestamp)
+        print("entities:", len(m.entity))
+        cond = {}
+        if "etag" in r.headers:
+            cond["If-None-Match"] = r.headers["etag"]
+        if "last-modified" in r.headers:
+            cond["If-Modified-Since"] = r.headers["last-modified"]
+        if cond:
+            r2 = get_feed(c, cond)
+            print("conditional GET with", list(cond), "->", r2.status_code, "bytes", len(r2.content))
+        else:
+            print("no ETag / Last-Modified sent -> conditional GET not possible")
+        # Also try an If-Modified-Since in the recent past in case the server ignores validators it didn't send
+        r3 = get_feed(c, {"If-Modified-Since": "Wed, 21 Oct 2037 07:28:00 GMT"})
+        print("If-Modified-Since far future ->", r3.status_code, "bytes", len(r3.content))
+
+
+# --------------------------------------------------------------------------- poll
+def cmd_poll(interval: int = 30, minutes: int = 45) -> None:
+    """Poll the feed every `interval` s (>= 30) for `minutes`; save each distinct body.
+
+    Every poll is logged to $SPIKE_DIR/poll_log.csv. Every response body is saved as
+    snaps/<fetch-UTC>_<headerts>.pb so duplicates can be measured afterwards.
+    """
+    interval = max(30, int(interval))
+    SNAPS.mkdir(parents=True, exist_ok=True)
+    log = SPIKE_DIR / "poll_log.csv"
+    new = not log.exists()
+    end = time.time() + int(minutes) * 60
+    with httpx.Client() as c, log.open("a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["fetched_utc", "fetched_epoch", "status", "bytes", "header_ts", "n_entity", "latency_ms", "file", "error"])
+        while time.time() < end:
+            t0 = time.time()
+            stamp = datetime.fromtimestamp(t0, UTC).strftime("%Y%m%dT%H%M%S")
+            try:
+                r = get_feed(c)
+                lat = int((time.time() - t0) * 1000)
+                hts = n = 0
+                fn = ""
+                err = ""
+                if r.status_code == 200:
+                    m = decode(r.content)
+                    hts, n = m.header.timestamp, len(m.entity)
+                    fn = f"{stamp}_{hts}.pb"
+                    (SNAPS / fn).write_bytes(r.content)
+                w.writerow([stamp, int(t0), r.status_code, len(r.content), hts, n, lat, fn, err])
+            except Exception as e:  # noqa: BLE001 - spike script, log everything
+                w.writerow([stamp, int(t0), "", 0, 0, 0, 0, "", repr(e)])
+            f.flush()
+            time.sleep(max(0, interval - (time.time() - t0)))
+
+
+# --------------------------------------------------------------------------- static
+def cmd_static(download: str = "1") -> None:
+    """Task 2: download (if needed) + profile the static GTFS zip. Prints markdown-ready facts."""
+    import polars as pl
+
+    STATIC.mkdir(parents=True, exist_ok=True)
+    zp = STATIC / "gtfs.zip"
+    if download == "1" and not zp.exists():
+        with httpx.Client(follow_redirects=True) as c:
+            r = c.get(SCHEDULE_URL, headers={"User-Agent": UA}, timeout=120)
+            print("download:", r.status_code, "redirect chain:", [str(h.url) for h in r.history], "->", r.url)
+            zp.write_bytes(r.content)
+    print("zip bytes:", zp.stat().st_size, "sha256:", hashlib.sha256(zp.read_bytes()).hexdigest())
+    with zipfile.ZipFile(zp) as z:
+        z.extractall(STATIC / "x")
+        print("files:")
+        for i in z.infolist():
+            print(f"  {i.filename:25s} {i.file_size:>12,d} B uncompressed")
+    x = STATIC / "x"
+    print("\nrow counts:")
+    for f in sorted(x.glob("*.txt")):
+        n = pl.scan_csv(f, infer_schema_length=0).select(pl.len()).collect().item()
+        print(f"  {f.name:25s} {n:>12,d}")
+    cal = pl.read_csv(x / "calendar.txt", infer_schema_length=0)
+    print("\ncalendar.txt start_date range:", cal["start_date"].min(), "->", cal["end_date"].max(), "services:", cal.height)
+    cd = pl.read_csv(x / "calendar_dates.txt", infer_schema_length=0)
+    print("calendar_dates range:", cd["date"].min(), "->", cd["date"].max(), "exception_type counts:", cd["exception_type"].value_counts().to_dicts())
+    if (x / "feed_info.txt").exists():
+        print("feed_info:", pl.read_csv(x / "feed_info.txt", infer_schema_length=0).to_dicts())
+    st = pl.read_csv(x / "stop_times.txt", infer_schema_length=0)
+    print("\nstop_times columns:", st.columns)
+    blank_arr = st.filter(pl.col("arrival_time").is_null() | (pl.col("arrival_time").str.strip_chars() == "")).height
+    blank_dep = st.filter(pl.col("departure_time").is_null() | (pl.col("departure_time").str.strip_chars() == "")).height
+    print(f"blank arrival_time: {blank_arr:,} of {st.height:,} ({100*blank_arr/st.height:.2f}%); blank departure_time: {blank_dep:,}")
+    hh = st.filter(pl.col("arrival_time").is_not_null()).with_columns(h=pl.col("arrival_time").str.split(":").list.get(0).cast(pl.Int32))
+    print(f"arrival_time hour >= 24: {hh.filter(pl.col('h') >= 24).height:,} rows; max hour {hh['h'].max()}; trips with >=24h: {hh.filter(pl.col('h') >= 24)['trip_id'].n_unique():,}")
+    if "timepoint" in st.columns:
+        print("timepoint values:", st["timepoint"].value_counts().to_dicts())
+    # contiguity of stop_sequence
+    g = st.with_columns(seq=pl.col("stop_sequence").cast(pl.Int64)).group_by("trip_id").agg(
+        n=pl.len(), mn=pl.col("seq").min(), mx=pl.col("seq").max(), nu=pl.col("seq").n_unique()
+    )
+    g = g.with_columns(contig=(pl.col("mx") - pl.col("mn") + 1 == pl.col("n")), starts1=(pl.col("mn") == 1))
+    print(f"trips: {g.height:,}; stop_sequence contiguous: {g['contig'].sum():,}; start at 1: {g['starts1'].sum():,}; duplicates seq in a trip: {(g['nu'] != g['n']).sum()}")
+    print("stops per trip mean/median/max:", round(g["n"].mean(), 1), g["n"].median(), g["n"].max())
+    print("min stop_sequence overall:", g["mn"].min())
+    t = pl.read_csv(x / "trips.txt", infer_schema_length=0)
+    print("\ntrips columns:", t.columns)
+    print("route_type counts:", pl.read_csv(x / "routes.txt", infer_schema_length=0)["route_type"].value_counts().to_dicts())
+    # service_id usage per weekday: scheduled trips per service day (calendar + calendar_dates)
+    print("trips per service_id (top 12):", t["service_id"].value_counts().sort("count", descending=True).head(12).to_dicts())
+
+
+def load_static():
+    import polars as pl
+
+    x = STATIC / "x"
+    return {n: pl.read_csv(x / f"{n}.txt", infer_schema_length=0) for n in ("calendar", "calendar_dates", "trips", "routes", "stops")}
+
+
+def active_services(cal, cd, d) -> set[str]:
+    """service_ids active on date d (a datetime.date): calendar.txt + calendar_dates.txt exceptions."""
+    ds = d.strftime("%Y%m%d")
+    wd = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"][d.weekday()]
+    on = {r["service_id"] for r in cal.to_dicts() if r["start_date"] <= ds <= r["end_date"] and r[wd] == "1"}
+    for r in cd.filter(cd["date"] == ds).to_dicts():
+        (on.add if r["exception_type"] == "1" else on.discard)(r["service_id"])
+    return on
+
+
+def cmd_sched_per_day() -> None:
+    """Scheduled trips and trip-stops per service date across the static calendar (for the storage scaling)."""
+    import polars as pl
+    from datetime import date
+
+    s = load_static()
+    st = pl.read_csv(STATIC / "x" / "stop_times.txt", infer_schema_length=0, columns=["trip_id"])
+    per_trip = st.group_by("trip_id").agg(n=pl.len())
+    t = s["trips"].select("trip_id", "service_id", "route_id").join(per_trip, on="trip_id", how="left")
+    per_svc = t.group_by("service_id").agg(trips=pl.len(), stops=pl.col("n").sum())
+    svc = {r["service_id"]: (r["trips"], r["stops"]) for r in per_svc.to_dicts()}
+    d0 = date(2026, 12, 7)
+    print("date        dow  trips  trip-stops  services")
+    for i in range(0, 56):
+        d = d0 + timedelta(days=i)
+        a = active_services(s["calendar"], s["calendar_dates"], d)
+        tr = sum(svc.get(k, (0, 0))[0] for k in a)
+        ts = sum(svc.get(k, (0, 0))[1] for k in a)
+        print(f"{d} {d.strftime('%a')} {tr:6d} {ts:10d}  {sorted(a)}")
+
+
+# --------------------------------------------------------------------------- storage
+PG_DSN = os.environ.get("PG_DSN", "postgresql://postgres:postgres@localhost:5433/postgres")
+
+# Subset of docs/plan.md section 4 (verbatim column definitions) needed for sizing.
+DDL = """
+drop schema if exists spike cascade; create schema spike; set search_path = spike;
+create table schedule_version (id serial primary key, imported_at timestamptz not null default now(), feed_hash text not null unique, source_url text not null, start_date date not null, end_date date not null, row_counts jsonb not null default '{}');
+create table route (version_id int not null references schedule_version(id) on delete cascade, route_id text not null, short_name text, long_name text, route_type smallint not null, color text, primary key (version_id, route_id));
+create table stop (version_id int not null references schedule_version(id) on delete cascade, stop_id text not null, stop_code text, name text not null, lat double precision, lon double precision, primary key (version_id, stop_id));
+create table trip (version_id int not null references schedule_version(id) on delete cascade, trip_id text not null, route_id text not null, service_id text not null, direction_id smallint, headsign text, primary key (version_id, trip_id));
+create table service_day (version_id int not null references schedule_version(id) on delete cascade, service_date date not null, service_id text not null, primary key (version_id, service_date, service_id));
+create table scheduled_stop_time (version_id int not null references schedule_version(id) on delete cascade, trip_id text not null, stop_sequence int not null, stop_id text not null, arrival_secs int not null, primary key (version_id, trip_id, stop_sequence));
+create table observation (service_date date not null, trip_id text not null, stop_sequence int not null, stop_id text not null, route_id text not null, version_id int not null references schedule_version(id), scheduled_arrival timestamptz not null, observed_arrival timestamptz, delay_secs int, stop_relationship smallint not null, n_updates int not null default 1, last_seen_at timestamptz not null, primary key (service_date, trip_id, stop_sequence), check (stop_relationship = 1 or (observed_arrival is not null and delay_secs is not null)));
+create table fetch_log (fetched_at timestamptz primary key, feed_timestamp timestamptz, ok boolean not null, duplicate boolean not null default false, http_status smallint, bytes int, entity_count int, stu_count int, error text);
+create table flush_log (flushed_at timestamptz primary key, polls int not null, raw_updates int not null, buffered_keys int not null, upserted int not null, unmatched int not null, cancellations int not null, duration_ms int not null, ok boolean not null, error text);
+create table route_daily_rollup (service_date date not null, route_id text not null, time_band smallint not null, n int not null, n_on_time int not null, n_early int not null, n_late int not null, n_skipped int not null, n_low_conf int not null, p50_delay int, p90_delay int, delay_hist int[] not null, trips_scheduled int not null, trips_observed int not null, trips_cancelled int not null, coverage numeric(4,3) not null, primary key (service_date, route_id, time_band));
+create table stop_hour_profile (stop_id text not null, day_type smallint not null, hour smallint not null, window_start date not null, window_end date not null, n int not null, n_on_time int not null, p10 int, p25 int, p50 int, p75 int, p90 int, route_ids text[] not null, primary key (stop_id, day_type, hour));
+"""
+
+
+def hms(s: str) -> int:
+    h, m, sec = s.strip().split(":")
+    return int(h) * 3600 + int(m) * 60 + int(sec)
+
+
+def pg_sizes(cur, tables) -> dict:
+    out = {}
+    for t in tables:
+        cur.execute(
+            "select pg_total_relation_size(%s), pg_relation_size(%s), pg_indexes_size(%s), (select reltuples::bigint from pg_class where oid = %s::regclass)",
+            [f"spike.{t}"] * 4,
+        )
+        tot, heap, idx, _ = cur.fetchone()
+        cur.execute(f"select count(*) from spike.{t}")
+        n = cur.fetchone()[0]
+        out[t] = dict(rows=n, total=tot, heap=heap, index=idx, bytes_per_row=(tot / n if n else None))
+    return out
+
+
+def cmd_storage(service_date: str = "2026-12-14") -> None:
+    """Task 5: load REAL static rows into local Postgres (docs/plan.md schema) and measure sizes.
+
+    - scheduled_stop_time/trip/route/stop/service_day: the full real static zip, loaded as one schedule_version.
+    - observation: one full service day (every scheduled trip-stop of `service_date`), with synthetic
+      times/delays (sizes depend on column widths, not values) but REAL trip_id/stop_id/route_id strings.
+    - bloat: observation is re-UPDATEd to mimic 15-minute flush upserts; sizes measured before/after VACUUM.
+    - rollup / profile / logs: sized with synthetic rows at realistic cardinality.
+    """
+    import io
+    import random
+
+    import polars as pl
+    import psycopg
+    from datetime import date
+
+    random.seed(1)
+    s = load_static()
+    x = STATIC / "x"
+    sd = date.fromisoformat(service_date)
+    with psycopg.connect(PG_DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute(DDL)
+        cur.execute("set search_path = spike")
+        cur.execute("insert into schedule_version(feed_hash, source_url, start_date, end_date) values ('x','x','2026-11-30','2027-03-14')")
+        # --- schedule tables (real data)
+        def copy(table, cols, rows):
+            with cur.copy(f"copy spike.{table} ({','.join(cols)}) from stdin") as cp:
+                for r in rows:
+                    cp.write_row(r)
+
+        r = s["routes"]
+        copy("route", ["version_id", "route_id", "short_name", "long_name", "route_type", "color"],
+             [(1, a, b, c, int(d), e or None) for a, b, c, d, e in zip(r["route_id"], r["route_short_name"], r["route_long_name"], r["route_type"], r["route_color"])])
+        st_ = s["stops"]
+        copy("stop", ["version_id", "stop_id", "stop_code", "name", "lat", "lon"],
+             [(1, a, b, c, float(d), float(e)) for a, b, c, d, e in zip(st_["stop_id"], st_["stop_code"], st_["stop_name"], st_["stop_lat"], st_["stop_lon"])])
+        t = s["trips"]
+        copy("trip", ["version_id", "trip_id", "route_id", "service_id", "direction_id", "headsign"],
+             [(1, a, b, c, int(d) if d else None, e) for a, b, c, d, e in zip(t["trip_id"], t["route_id"], t["service_id"], t["direction_id"], t["trip_headsign"])])
+        # service_day: expanded calendar for the zip's window
+        rows = []
+        d = date(2026, 11, 30)
+        while d <= date(2027, 3, 14):
+            rows += [(1, d, sid) for sid in active_services(s["calendar"], s["calendar_dates"], d)]
+            d += timedelta(days=1)
+        copy("service_day", ["version_id", "service_date", "service_id"], rows)
+        stt = pl.read_csv(x / "stop_times.txt", infer_schema_length=0, columns=["trip_id", "arrival_time", "stop_id", "stop_sequence"])
+        copy("scheduled_stop_time", ["version_id", "trip_id", "stop_sequence", "stop_id", "arrival_secs"],
+             ((1, a, int(b), c, hms(e)) for a, b, c, e in zip(stt["trip_id"], stt["stop_sequence"], stt["stop_id"], stt["arrival_time"])))
+        cur.execute("analyze")
+        # --- one full service day of observations from the real schedule of `service_date`
+        act = active_services(s["calendar"], s["calendar_dates"], sd)
+        tr = s["trips"].filter(pl.col("service_id").is_in(list(act))).select("trip_id", "route_id")
+        day = stt.join(tr, on="trip_id", how="inner")
+        print(f"service_date {sd} ({sd.strftime('%A')}): trips={tr.height:,} trip-stops={day.height:,}")
+        noon = datetime(sd.year, sd.month, sd.day, 12, tzinfo=TZ)
+        base = noon - timedelta(hours=12)
+        obs_rows = []
+        for tid, ac, sid, seq, rid in zip(day["trip_id"], day["arrival_time"], day["stop_id"], day["stop_sequence"], day["route_id"]):
+            sched = base + timedelta(seconds=hms(ac))
+            delay = int(random.gauss(60, 150))
+            obs_rows.append((sd, tid, int(seq), sid, rid, 1, sched, sched + timedelta(seconds=delay), delay, 0, random.randint(1, 8), sched))
+        cols = ["service_date", "trip_id", "stop_sequence", "stop_id", "route_id", "version_id", "scheduled_arrival", "observed_arrival", "delay_secs", "stop_relationship", "n_updates", "last_seen_at"]
+        copy("observation", cols, obs_rows)
+        cur.execute("analyze spike.observation")
+        res = {}
+        res["after_bulk_insert (fresh, no dead tuples)"] = pg_sizes(cur, ["observation"])["observation"]
+        # --- bloat simulation: 4 update passes (~1 h of 15-min flushes) with autovacuum off for this table
+        cur.execute("alter table spike.observation set (autovacuum_enabled = false)")
+        for i in range(4):
+            cur.execute("update spike.observation set observed_arrival = observed_arrival + interval '1 second', delay_secs = delay_secs + 1, n_updates = n_updates + 1")
+            res[f"after_update_pass_{i+1}_no_vacuum"] = pg_sizes(cur, ["observation"])["observation"]
+        cur.execute("vacuum spike.observation")
+        res["after_plain_VACUUM"] = pg_sizes(cur, ["observation"])["observation"]
+        cur.execute("alter table spike.observation reset (autovacuum_enabled)")
+        # second day appended to see steady-state growth (different service_date -> insert only)
+        cur.execute("insert into spike.observation select service_date + 1, trip_id, stop_sequence, stop_id, route_id, version_id, scheduled_arrival + interval '1 day', observed_arrival + interval '1 day', delay_secs, stop_relationship, n_updates, last_seen_at + interval '1 day' from spike.observation")
+        cur.execute("vacuum analyze spike.observation")
+        res["two_days_after_VACUUM"] = pg_sizes(cur, ["observation"])["observation"]
+        # --- rollups / profile / logs at realistic cardinality
+        n_routes_day = day["route_id"].n_unique()
+        n_stops_day = day["stop_id"].n_unique()
+        print("routes running that day:", n_routes_day, "distinct stops served:", n_stops_day)
+        hist = "{" + ",".join(str(random.randint(0, 40)) for _ in range(42)) + "}"
+        rr = [(sd + timedelta(days=dd), rid, b, 100, 70, 10, 20, 0, 3, 30, 400, hist, 20, 19, 1, 0.97)
+              for dd in range(1) for rid in day["route_id"].unique().to_list() for b in range(6)]
+        copy("route_daily_rollup", ["service_date", "route_id", "time_band", "n", "n_on_time", "n_early", "n_late", "n_skipped", "n_low_conf", "p50_delay", "p90_delay", "delay_hist", "trips_scheduled", "trips_observed", "trips_cancelled", "coverage"], rr)
+        sp = [(sid, dt, h, "2026-11-16", "2026-12-13", 200, 140, -60, -20, 30, 90, 300, ["1-20800", "2-20800", "3-20800"])
+              for sid in day["stop_id"].unique().to_list() for dt in (0, 1) for h in range(5, 28)]
+        copy("stop_hour_profile", ["stop_id", "day_type", "hour", "window_start", "window_end", "n", "n_on_time", "p10", "p25", "p50", "p75", "p90", "route_ids"], sp)
+        t0 = datetime(2026, 12, 14, tzinfo=UTC)
+        copy("fetch_log", ["fetched_at", "feed_timestamp", "ok", "duplicate", "http_status", "bytes", "entity_count", "stu_count"],
+             [(t0 + timedelta(seconds=60 * i), t0 + timedelta(seconds=60 * i - 12), True, False, 200, 400000, 900, 25000) for i in range(1440)])
+        copy("flush_log", ["flushed_at", "polls", "raw_updates", "buffered_keys", "upserted", "unmatched", "cancellations", "duration_ms", "ok"],
+             [(t0 + timedelta(seconds=900 * i), 15, 300000, 20000, 20000, 50, 2, 800, True) for i in range(96)])
+        cur.execute("vacuum analyze")
+        sizes = pg_sizes(cur, ["schedule_version", "route", "stop", "trip", "service_day", "scheduled_stop_time", "observation", "route_daily_rollup", "stop_hour_profile", "fetch_log", "flush_log"])
+        print("\n== per-step observation sizes ==")
+        for k, v in res.items():
+            print(f"{k:45s} rows={v['rows']:>9,d} total={v['total']/1e6:8.1f} MB  heap={v['heap']/1e6:8.1f} idx={v['index']/1e6:7.1f}  B/row={v['bytes_per_row']:.1f}")
+        print("\n== final table sizes ==")
+        for k, v in sizes.items():
+            print(f"{k:22s} rows={v['rows']:>10,d} total={v['total']/1e6:9.2f} MB heap={v['heap']/1e6:9.2f} idx={v['index']/1e6:8.2f}  B/row={(v['bytes_per_row'] or 0):.1f}")
+        cur.execute("select pg_database_size(current_database())")
+        print("database size MB:", cur.fetchone()[0] / 1e6)
+        # tuple-level check of the observation row width
+        cur.execute("select avg(pg_column_size(o.*))::numeric(8,1) from spike.observation o")
+        print("avg observation row data bytes (pg_column_size, excl. 24B header+4B itemid):", cur.fetchone()[0])
+        cur.execute("select avg(pg_column_size(o.*))::numeric(8,1) from spike.scheduled_stop_time o")
+        print("avg scheduled_stop_time row data bytes:", cur.fetchone()[0])
+
+
+def cmd_storage2(service_date: str = "2026-12-14") -> None:
+    """Task 5 (fallbacks): measure compact variants of the two big tables + fillfactor effect on update bloat.
+
+    Run after `storage` (reuses the spike schema's loaded data, creates schema spike2).
+    """
+    import random
+
+    import polars as pl
+    import psycopg
+    from datetime import date
+
+    random.seed(2)
+    s = load_static()
+    sd = date.fromisoformat(service_date)
+    stt = pl.read_csv(STATIC / "x" / "stop_times.txt", infer_schema_length=0, columns=["trip_id", "arrival_time", "stop_id", "stop_sequence", "timepoint"])
+    act = active_services(s["calendar"], s["calendar_dates"], sd)
+    day = stt.join(s["trips"].filter(pl.col("service_id").is_in(list(act))).select("trip_id", "route_id"), on="trip_id", how="inner")
+    print(f"weekday {sd}: trip-stops={day.height:,}; timepoint=1: {day.filter(pl.col('timepoint') == '1').height:,}")
+    # first/last stop of each trip + timepoints
+    firstlast = day.with_columns(mx=pl.col("stop_sequence").cast(pl.Int32).max().over("trip_id"), sq=pl.col("stop_sequence").cast(pl.Int32))
+    tp_fl = firstlast.filter((pl.col("timepoint") == "1") | (pl.col("sq") == 1) | (pl.col("sq") == pl.col("mx")))
+    print(f"timepoints + first + last stop: {tp_fl.height:,} ({100*tp_fl.height/day.height:.1f}%)")
+    trip_idx = {t: i for i, t in enumerate(s["trips"]["trip_id"].to_list(), 1)}
+    stop_idx = {t: i for i, t in enumerate(s["stops"]["stop_id"].to_list(), 1)}
+
+    with psycopg.connect(PG_DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("drop schema if exists spike2 cascade; create schema spike2")
+        def sz(t):
+            cur.execute("select pg_total_relation_size(%s), pg_relation_size(%s), pg_indexes_size(%s)", [f"spike2.{t}"] * 3)
+            tot, heap, idx = cur.fetchone()
+            cur.execute(f"select count(*) from spike2.{t}")
+            n = cur.fetchone()[0]
+            return f"rows={n:>9,d} total={tot/1e6:8.1f} MB heap={heap/1e6:7.1f} idx={idx/1e6:6.1f} B/row={tot/n:6.1f}"
+
+        # ---- A. observation with fillfactor 80, 4 update passes, autovacuum off (compare with fillfactor 100: 242.6 MB)
+        cur.execute("create table spike2.obs_ff80 (like spike.observation including all) with (fillfactor = 80, autovacuum_enabled = false)")
+        cur.execute("insert into spike2.obs_ff80 select * from spike.observation where service_date = %s", [sd])
+        print("obs fillfactor=80 fresh              ", sz("obs_ff80"))
+        for i in range(4):
+            cur.execute("update spike2.obs_ff80 set observed_arrival = observed_arrival + interval '1 second', delay_secs = delay_secs + 1, n_updates = n_updates + 1")
+        print("obs fillfactor=80 after 4 upd passes ", sz("obs_ff80"))
+        cur.execute("select n_tup_upd, n_tup_hot_upd from pg_stat_user_tables where schemaname='spike2' and relname='obs_ff80'")
+        print("   n_tup_upd, n_tup_hot_upd:", cur.fetchone())
+        cur.execute("select n_tup_upd, n_tup_hot_upd from pg_stat_user_tables where schemaname='spike' and relname='observation'")
+        print("   (fillfactor 100 table) n_tup_upd, n_tup_hot_upd:", cur.fetchone())
+
+        # ---- B. compact observation: surrogate ints, derived times dropped (scheduled/observed derivable via join)
+        cur.execute("""create table spike2.obs_compact (
+            service_date date not null, trip_idx int not null, stop_sequence smallint not null,
+            delay_secs int, stop_rel smallint not null, n_updates smallint not null, lead_secs smallint,
+            primary key (service_date, trip_idx, stop_sequence))""")
+        with cur.copy("copy spike2.obs_compact from stdin") as cp:
+            for tid, seq in zip(day["trip_id"], day["stop_sequence"]):
+                cp.write_row((sd, trip_idx[tid], int(seq), int(random.gauss(60, 150)), 0, random.randint(1, 8), random.randint(0, 600)))
+        print("obs_compact (all stops)              ", sz("obs_compact"))
+        # ---- C. same, timepoints + first + last stop only
+        cur.execute("create table spike2.obs_compact_tp (like spike2.obs_compact including all)")
+        with cur.copy("copy spike2.obs_compact_tp from stdin") as cp:
+            for tid, seq in zip(tp_fl["trip_id"], tp_fl["stop_sequence"]):
+                cp.write_row((sd, trip_idx[tid], int(seq), int(random.gauss(60, 150)), 0, random.randint(1, 8), random.randint(0, 600)))
+        print("obs_compact (timepoints+first+last)  ", sz("obs_compact_tp"))
+        # ---- D. same schema as plan.md observation but ints for ids (keeps timestamps)
+        cur.execute("""create table spike2.obs_intkeys (
+            service_date date not null, trip_idx int not null, stop_sequence smallint not null, stop_idx smallint not null,
+            scheduled_arrival timestamptz not null, observed_arrival timestamptz, delay_secs int, stop_rel smallint not null,
+            n_updates smallint not null, last_seen_at timestamptz not null,
+            primary key (service_date, trip_idx, stop_sequence))""")
+        base = datetime(sd.year, sd.month, sd.day, 12, tzinfo=TZ) - timedelta(hours=12)
+        with cur.copy("copy spike2.obs_intkeys from stdin") as cp:
+            for tid, seq, sid, ac in zip(day["trip_id"], day["stop_sequence"], day["stop_id"], day["arrival_time"]):
+                sc = base + timedelta(seconds=hms(ac))
+                dl = int(random.gauss(60, 150))
+                cp.write_row((sd, trip_idx[tid], int(seq), stop_idx[sid], sc, sc + timedelta(seconds=dl), dl, 0, random.randint(1, 8), sc))
+        print("obs_intkeys (plan cols, int ids)     ", sz("obs_intkeys"))
+
+        # ---- E. scheduled_stop_time compact variants (one full zip version = 2.56M rows)
+        cur.execute("""create table spike2.sst_int (trip_idx int not null, stop_sequence smallint not null, stop_idx smallint not null, arrival_secs int not null,
+            primary key (trip_idx, stop_sequence))""")
+        with cur.copy("copy spike2.sst_int from stdin") as cp:
+            for tid, seq, sid, ac in zip(stt["trip_id"], stt["stop_sequence"], stt["stop_id"], stt["arrival_time"]):
+                cp.write_row((trip_idx[tid], int(seq), stop_idx[sid], hms(ac)))
+        print("sst_int (surrogate ints)             ", sz("sst_int"))
+        # per-trip arrays: one row per trip
+        cur.execute("""create table spike2.sst_arr (trip_idx int primary key, first_seq smallint not null, stop_idx smallint[] not null, arrival_secs int[] not null)""")
+        g = stt.with_columns(seq=pl.col("stop_sequence").cast(pl.Int32)).sort(["trip_id", "seq"]).group_by("trip_id", maintain_order=True).agg(
+            first=pl.col("seq").first(), sids=pl.col("stop_id"), arr=pl.col("arrival_time"))
+        with cur.copy("copy spike2.sst_arr from stdin") as cp:
+            for tid, first, sids, arr in zip(g["trip_id"], g["first"], g["sids"], g["arr"]):
+                cp.write_row((trip_idx[tid], first, [stop_idx[x] for x in sids], [hms(a) for a in arr]))
+        print("sst_arr (one row per trip, arrays)   ", sz("sst_arr"))
+        cur.execute("select count(*), sum(array_length(arrival_secs,1)) from spike2.sst_arr")
+        print("   trips, total stop slots in arrays:", cur.fetchone())
+
+
+def cmd_projection(obs_fraction: str = "1.0", bloat: str = "1.5", cap_mb: str = "1000") -> None:
+    """Task 5: retention table from the MEASURED byte sizes of `storage`/`storage2`.
+
+    Inputs below are copied from those runs (run on 2026-12-13, local Postgres 16.x, service date
+    2026-12-14 = Monday).  obs_fraction = share of scheduled trip-stops that the feed actually
+    yields (1.0 = upper bound; replace with the measured value from `analyze`).
+    bloat = planning multiplier for update dead tuples / index growth between autovacuums (ESTIMATE).
+    """
+    of, bl, cap = float(obs_fraction), float(bloat), float(cap_mb)
+    budget = 0.7 * cap
+    # scheduled trip-stops per day from sched_per_day (calendar of the 2026-12-13 zip): Mon-Thu, Fri, Sat, Sun
+    week = [386838] * 4 + [387124, 262069, 255857]
+    per_day = sum(week) / 7 * of
+    print(f"avg trip-stops/day (7-day mean, x obs_fraction {of}): {per_day:,.0f}   (weekday {386838*of:,.0f}, Sat {262069*of:,.0f}, Sun {255857*of:,.0f})")
+    # MB measured
+    opts = {
+        # name: (obs B/row fresh, fixed MB per schedule version for stop_times+trip+stop+route+service_day)
+        "S0 plan.md section 4 as-is": (151.9, 318.45 + 10.14 + 0.85 + 0.12 + 0.10),
+        "S1 int keys, keep timestamps": (108.2, 171.1 + 10.14 + 0.85 + 0.12 + 0.10),
+        "S2 compact obs (84 B) + per-trip arrays": (84.2, 25.5 + 10.14 + 0.85 + 0.12 + 0.10),
+        "S3 = S2 but timepoints only (15.5%)": (91.2 * 1.0, 25.5 + 10.14 + 0.85 + 0.12 + 0.10),
+    }
+    profile_mb = 55.4  # stop_hour_profile, upper bound (every stop x 2 day types x 23 hours)
+    rollup_mb_per_day = 0.61  # route_daily_rollup upper bound (260 routes x 6 bands x 388 B)
+    fetch_log_mb_per_day = 0.19
+    print(f"\nbudget = 70% of {cap:.0f} MB = {budget:.0f} MB; bloat planning factor {bl} (estimate); rollup {rollup_mb_per_day} MB/day, stop_hour_profile {profile_mb} MB, fetch_log {fetch_log_mb_per_day} MB/day (30 d rolling)\n")
+    for name, (bpr, fixed_ver) in opts.items():
+        rows_day = per_day * (0.155 if name.startswith("S3") else 1.0)
+        mb_day_fresh = rows_day * bpr / 1e6
+        mb_day = mb_day_fresh * bl
+        fixed1 = fixed_ver + profile_mb + 30 * fetch_log_mb_per_day
+        fixed2 = fixed1 + fixed_ver  # transient: two schedule versions resident
+        print(f"== {name}: {bpr} B/row -> {mb_day_fresh:.1f} MB/day fresh, {mb_day:.1f} MB/day with bloat x{bl}; one schedule version incl. trip/stop = {fixed_ver:.0f} MB")
+        print("   raw days | observation MB | + 1 version | + 2 versions | + 1 version + 1y rollups | verdict (<=70% cap, 1 version + 1y rollups)")
+        for d in (7, 8, 14, 30, 60, 90):
+            o = mb_day * d
+            a = o + fixed1
+            b = o + fixed2
+            c = o + fixed1 + 365 * rollup_mb_per_day
+            print(f"   {d:8d} | {o:14.0f} | {a:11.0f} | {b:12.0f} | {c:24.0f} | {'OK' if c <= budget else ('OK at launch only' if a <= budget else 'over')}")
+        mx_launch = (budget - fixed1) / mb_day
+        mx_year = (budget - fixed1 - 365 * rollup_mb_per_day) / mb_day
+        print(f"   max raw days within budget: at launch (no rollups yet) {mx_launch:.1f}; after 1 year of rollups {mx_year:.1f}\n")
+
+
+COMMANDS = {"fetch": cmd_fetch, "poll": cmd_poll, "static": cmd_static, "sched_per_day": cmd_sched_per_day, "storage": cmd_storage, "storage2": cmd_storage2, "projection": cmd_projection}
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        print(__doc__)
+        sys.exit(1)
+    COMMANDS[sys.argv[1]](*sys.argv[2:])
