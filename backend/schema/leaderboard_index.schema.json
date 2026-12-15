@@ -1,0 +1,26 @@
+{
+ "$defs": {
+  "LeaderboardIndexItem": {
+   "properties": {
+    "month": {
+     "title": "Month",
+     "type": "string"
+    },
+    "routes_ranked": {
+     "title": "Routes Ranked",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "month",
+    "routes_ranked"
+   ],
+   "title": "LeaderboardIndexItem",
+   "type": "object"
+  }
+ },
+ "items": {
+  "$ref": "#/$defs/LeaderboardIndexItem"
+ },
+ "type": "array"
+}

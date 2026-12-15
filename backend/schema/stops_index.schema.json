@@ -1,0 +1,62 @@
+{
+ "$defs": {
+  "StopRef": {
+   "properties": {
+    "stop_id": {
+     "title": "Stop Id",
+     "type": "string"
+    },
+    "stop_code": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Stop Code"
+    },
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "lat": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Lat"
+    },
+    "lon": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Lon"
+    }
+   },
+   "required": [
+    "stop_id",
+    "stop_code",
+    "name",
+    "lat",
+    "lon"
+   ],
+   "title": "StopRef",
+   "type": "object"
+  }
+ },
+ "items": {
+  "$ref": "#/$defs/StopRef"
+ },
+ "type": "array"
+}
