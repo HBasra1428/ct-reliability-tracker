@@ -362,6 +362,15 @@ There is no API server (D7). `ctrt export` (W6) reads the rollup, profile and co
 
 `Stats = {n, on_time_pct, early_pct, late_pct, p50_delay_secs, p90_delay_secs, trips_scheduled, trips_observed, trips_cancelled, cancel_rate, missing_rate, coverage, n_low_conf}`. Multi-row stats come from **merged histograms and summed counts** (`ctrt.rollup.hist`: bin midpoints with linear interpolation inside a bin). Percentages are 0–100 with one decimal. When `n = 0` the percentile and percentage fields are `null`, never `0`.
 
+**As built (W5–W7, 2026-12-15). The schemas in `backend/schema/` are the source of truth, and the frontend generates its types from them (`npm run gen:types`).**
+- **All rates are 0–100**, including `cancel_rate`, `missing_rate` and `coverage`. The rollup stores coverage as 0–1, and the export converts it.
+- **Route identity is `route_key`** (the short name). `routes.json` `route_id`, and the `route` field in leaderboard rows and trips files, are plain key strings; the frontend looks them up in `routes.json`.
+- **Routes with no rollup rows** are listed in `routes.json` with `last28: null` and have **no** `routes/{id}.json`.
+- **Nullable fields:** the meta dates and `schedule_version` (empty DB); `Stats.coverage`; the `coverage.json` gap fields; trip `first_scheduled_secs`; columnar `sched_secs`/`stop_id`.
+- A cancelled trip with no observations is written with empty stop arrays.
+- `day_type` is 0 (weekday) or 1 (weekend); holidays count as weekdays. `time_bands` use `"HH:MM"` strings, and Night ends `"28:00"`. `anchor` is a UTC datetime.
+- **Rollup rules (W5):** a date with no ok polls gets no rollup rows, only a coverage-0 row. A trip counts as cancelled only if it has a cancellation row **and** no usable observation. Scheduled trips are counted across every schedule version the date's observations used.
+
 **Budget:** the whole `data/` tree stays under **300 MB** (GitHub Pages' published-site limit is 1 GB). The export prints per-directory sizes and fails if it's over budget. The likely offender is `trips/`; lower `TIMELINE_DAYS` if needed.
 
 ## 6. Waves, dependencies, parallelism
