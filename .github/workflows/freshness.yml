@@ -1,0 +1,25 @@
+name: freshness
+
+on:
+  schedule:
+    - cron: "15 15 * * *" # daily; a failure emails the repo owner
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Repo secret DATABASE_URL: Neon production, direct connection string.
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --no-dev
+      - run: uv run ctrt check-freshness
