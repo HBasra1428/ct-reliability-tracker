@@ -1,0 +1,8 @@
+agency_id,agency_name,agency_url,agency_phone,agency_fare_url,agency_email,agency_lang,agency_timezone
+1,Edmonton Transit Service,http://www.takeets.com,311,https://www.edmonton.ca/ets/fares-passes.aspx,,EN,America/Edmonton
+2,St. Albert Transit,http://www.ridestat.ca,780-418-6060,https://stalbert.ca/city/transit/fares/local-commuter/,transit@stalbert.ca,EN,America/Edmonton
+4,Strathcona County Transit,http://strathcona.ca/transit,780-464-RIDE,https://www.strathcona.ca/transportation-roads/transportation/tickets-passes-fares/,transit@strathcona.ca,EN,America/Edmonton
+5,Spruce Grove Transit,https://www.sprucegrove.org/services/spruce-grove-transit,780-962-7634 ext. 193,https://www.sprucegrove.org/services/spruce-grove-transit/transit-fares/,transit@sprucegrove.org,EN,America/Edmonton
+6,Fort Saskatchewan Transit,http://goforttransit.ca,780-992-6218,https://www.fortsask.ca/en/living-here/transit.aspx,transit@fortsask.ca,EN,America/Edmonton
+7,Beaumont Transit,https://www.beaumont.ab.ca/476/Beaumont-Transit,780-929-4306,https://www.beaumont.ab.ca/home-neighbourhood/commuting-public-transit/bus-transit/tickets-passes/,BT@beaumont.ab.ca,EN,America/Edmonton
+9,Leduc Transit,https://www.leduc.ca/residents/leduc-transit,780-980-8444,https://www.leduc.ca/residents/leduc-transit/transit-fees,transit@leduc.ca,EN,America/Edmonton

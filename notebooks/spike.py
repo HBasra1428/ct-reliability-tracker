@@ -1,4 +1,4 @@
-"""W0 spike: feed fetch/decode, static GTFS profile, hand-computed delays, polling.
+"""W0 spike (Edmonton ETS; Calgary until 2026-12-14): feed fetch/decode, static GTFS profile, hand-computed delays, polling.
 
 Throwaway deps, never added to backend/pyproject.toml. Run with:
 
@@ -32,8 +32,8 @@ from zoneinfo import ZoneInfo
 import httpx
 from google.transit import gtfs_realtime_pb2 as rt
 
-FEED_URL = "http://transitdata.calgary.ca/ctransit/tripupdates.pb"
-SCHEDULE_URL = "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
+FEED_URL = "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb"
+SCHEDULE_URL = "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip"
 UA = "ct-reliability-tracker/0.1"
 TZ = ZoneInfo("America/Edmonton")
 UTC = timezone.utc
@@ -156,10 +156,13 @@ def cmd_static(download: str = "1") -> None:
     for f in sorted(x.glob("*.txt")):
         n = pl.scan_csv(f, infer_schema_length=0).select(pl.len()).collect().item()
         print(f"  {f.name:25s} {n:>12,d}")
-    cal = pl.read_csv(x / "calendar.txt", infer_schema_length=0)
-    print("\ncalendar.txt start_date range:", cal["start_date"].min(), "->", cal["end_date"].max(), "services:", cal.height)
+    if (x / "calendar.txt").exists():
+        cal = pl.read_csv(x / "calendar.txt", infer_schema_length=0)
+        print("\ncalendar.txt start_date range:", cal["start_date"].min(), "->", cal["end_date"].max(), "services:", cal.height)
+    else:
+        print("\nNO calendar.txt in this feed (service defined by calendar_dates.txt only)")
     cd = pl.read_csv(x / "calendar_dates.txt", infer_schema_length=0)
-    print("calendar_dates range:", cd["date"].min(), "->", cd["date"].max(), "exception_type counts:", cd["exception_type"].value_counts().to_dicts())
+    print("calendar_dates range:", cd["date"].min(), "->", cd["date"].max(), "services:", cd["service_id"].n_unique(), "exception_type counts:", cd["exception_type"].value_counts().to_dicts())
     if (x / "feed_info.txt").exists():
         print("feed_info:", pl.read_csv(x / "feed_info.txt", infer_schema_length=0).to_dicts())
     st = pl.read_csv(x / "stop_times.txt", infer_schema_length=0)
@@ -190,7 +193,10 @@ def load_static():
     import polars as pl
 
     x = STATIC / "x"
-    return {n: pl.read_csv(x / f"{n}.txt", infer_schema_length=0) for n in ("calendar", "calendar_dates", "trips", "routes", "stops")}
+    out = {n: pl.read_csv(x / f"{n}.txt", infer_schema_length=0) for n in ("calendar_dates", "trips", "routes", "stops")}
+    cp = x / "calendar.txt"
+    out["calendar"] = pl.read_csv(cp, infer_schema_length=0) if cp.exists() else pl.DataFrame(schema={c: pl.Utf8 for c in ("service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "start_date", "end_date")})
+    return out
 
 
 def active_services(cal, cd, d) -> set[str]:
@@ -214,14 +220,14 @@ def cmd_sched_per_day() -> None:
     t = s["trips"].select("trip_id", "service_id", "route_id").join(per_trip, on="trip_id", how="left")
     per_svc = t.group_by("service_id").agg(trips=pl.len(), stops=pl.col("n").sum())
     svc = {r["service_id"]: (r["trips"], r["stops"]) for r in per_svc.to_dicts()}
-    d0 = date(2026, 12, 7)
+    d0 = date(2026, 12, 14)
     print("date        dow  trips  trip-stops  services")
-    for i in range(0, 56):
+    for i in range(0, 28):
         d = d0 + timedelta(days=i)
         a = active_services(s["calendar"], s["calendar_dates"], d)
         tr = sum(svc.get(k, (0, 0))[0] for k in a)
         ts = sum(svc.get(k, (0, 0))[1] for k in a)
-        print(f"{d} {d.strftime('%a')} {tr:6d} {ts:10d}  {sorted(a)}")
+        print(f"{d} {d.strftime('%a')} {tr:6d} {ts:10d}  n_services={len(a)}")
 
 
 # --------------------------------------------------------------------------- storage
@@ -263,7 +269,7 @@ def pg_sizes(cur, tables) -> dict:
     return out
 
 
-def cmd_storage(service_date: str = "2026-12-14") -> None:
+def cmd_storage(service_date: str = "2026-12-15") -> None:
     """Task 5: load REAL static rows into local Postgres (docs/plan.md schema) and measure sizes.
 
     - scheduled_stop_time/trip/route/stop/service_day: the full real static zip, loaded as one schedule_version.
@@ -286,7 +292,7 @@ def cmd_storage(service_date: str = "2026-12-14") -> None:
     with psycopg.connect(PG_DSN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute(DDL)
         cur.execute("set search_path = spike")
-        cur.execute("insert into schedule_version(feed_hash, source_url, start_date, end_date) values ('x','x','2026-11-30','2027-03-14')")
+        cur.execute("insert into schedule_version(feed_hash, source_url, start_date, end_date) values ('x','x','2026-11-26','2027-02-06')")
         # --- schedule tables (real data)
         def copy(table, cols, rows):
             with cur.copy(f"copy spike.{table} ({','.join(cols)}) from stdin") as cp:
@@ -304,8 +310,8 @@ def cmd_storage(service_date: str = "2026-12-14") -> None:
              [(1, a, b, c, int(d) if d else None, e) for a, b, c, d, e in zip(t["trip_id"], t["route_id"], t["service_id"], t["direction_id"], t["trip_headsign"])])
         # service_day: expanded calendar for the zip's window
         rows = []
-        d = date(2026, 11, 30)
-        while d <= date(2027, 3, 14):
+        d = date(2026, 11, 26)
+        while d <= date(2027, 2, 6):
             rows += [(1, d, sid) for sid in active_services(s["calendar"], s["calendar_dates"], d)]
             d += timedelta(days=1)
         copy("service_day", ["version_id", "service_date", "service_id"], rows)
@@ -375,7 +381,7 @@ def cmd_storage(service_date: str = "2026-12-14") -> None:
         print("avg scheduled_stop_time row data bytes:", cur.fetchone()[0])
 
 
-def cmd_storage2(service_date: str = "2026-12-14") -> None:
+def cmd_storage2(service_date: str = "2026-12-15") -> None:
     """Task 5 (fallbacks): measure compact variants of the two big tables + fillfactor effect on update bloat.
 
     Run after `storage` (reuses the spike schema's loaded data, creates schema spike2).
@@ -469,52 +475,44 @@ def cmd_storage2(service_date: str = "2026-12-14") -> None:
         print("   trips, total stop slots in arrays:", cur.fetchone())
 
 
-def cmd_projection(obs_fraction: str = "1.0", bloat: str = "1.5", cap_mb: str = "1000") -> None:
-    """Task 5: retention table from the MEASURED byte sizes of `storage`/`storage2`.
+def cmd_projection(obs_fraction: str = "0.95", bloat: str = "1.5", cap_mb: str = "1000") -> None:
+    """Task 5: Edmonton retention table under the plan-4a S2 layout, from MEASURED sizes (`s2` command, 2026-12-14).
 
-    Inputs below are copied from those runs (run on 2026-12-13, local Postgres 16.x, service date
-    2026-12-14 = Monday).  obs_fraction = share of scheduled trip-stops that the feed actually
-    yields (1.0 = upper bound; replace with the measured value from `analyze`).
-    bloat = planning multiplier for update dead tuples / index growth between autovacuums (ESTIMATE).
+    obs_fraction: share of scheduled trip-stops the feed yields (0.95 measured in a 45 min PM-peak window; see
+    `obsfrac`). bloat: planning multiplier for update dead tuples (ESTIMATE; measured worst case 3.8x, no autovacuum).
     """
     of, bl, cap = float(obs_fraction), float(bloat), float(cap_mb)
     budget = 0.7 * cap
-    # scheduled trip-stops per day from sched_per_day (calendar of the 2026-12-13 zip): Mon-Thu, Fri, Sat, Sun
-    week = [386838] * 4 + [387124, 262069, 255857]
+    week = [400441, 400441, 400410, 400290, 400011, 248979, 211606]  # Mon 2026-12-14 .. Sun 2026-12-20 (sched_per_day)
     per_day = sum(week) / 7 * of
-    print(f"avg trip-stops/day (7-day mean, x obs_fraction {of}): {per_day:,.0f}   (weekday {386838*of:,.0f}, Sat {262069*of:,.0f}, Sun {255857*of:,.0f})")
-    # MB measured
-    opts = {
-        # name: (obs B/row fresh, fixed MB per schedule version for stop_times+trip+stop+route+service_day)
-        "S0 plan.md section 4 as-is": (151.9, 318.45 + 10.14 + 0.85 + 0.12 + 0.10),
-        "S1 int keys, keep timestamps": (108.2, 171.1 + 10.14 + 0.85 + 0.12 + 0.10),
-        "S2 compact obs (84 B) + per-trip arrays": (84.2, 25.5 + 10.14 + 0.85 + 0.12 + 0.10),
-        "S3 = S2 but timepoints only (15.5%)": (91.2 * 1.0, 25.5 + 10.14 + 0.85 + 0.12 + 0.10),
-    }
-    profile_mb = 55.4  # stop_hour_profile, upper bound (every stop x 2 day types x 23 hours)
-    rollup_mb_per_day = 0.61  # route_daily_rollup upper bound (260 routes x 6 bands x 388 B)
-    fetch_log_mb_per_day = 0.19
-    print(f"\nbudget = 70% of {cap:.0f} MB = {budget:.0f} MB; bloat planning factor {bl} (estimate); rollup {rollup_mb_per_day} MB/day, stop_hour_profile {profile_mb} MB, fetch_log {fetch_log_mb_per_day} MB/day (30 d rolling)\n")
-    for name, (bpr, fixed_ver) in opts.items():
-        rows_day = per_day * (0.155 if name.startswith("S3") else 1.0)
-        mb_day_fresh = rows_day * bpr / 1e6
-        mb_day = mb_day_fresh * bl
-        fixed1 = fixed_ver + profile_mb + 30 * fetch_log_mb_per_day
-        fixed2 = fixed1 + fixed_ver  # transient: two schedule versions resident
-        print(f"== {name}: {bpr} B/row -> {mb_day_fresh:.1f} MB/day fresh, {mb_day:.1f} MB/day with bloat x{bl}; one schedule version incl. trip/stop = {fixed_ver:.0f} MB")
-        print("   raw days | observation MB | + 1 version | + 2 versions | + 1 version + 1y rollups | verdict (<=70% cap, 1 version + 1y rollups)")
-        for d in (7, 8, 14, 30, 60, 90):
+    print(f"week of 2026-12-14: mean {sum(week)/7:,.0f} scheduled trip-stops/day x obs_fraction {of} = {per_day:,.0f}/day (weekday {400441*of:,.0f}, Sat {248979*of:,.0f}, Sun {211606*of:,.0f})")
+    # measured (s2): observation 85.4 B/row fresh (ff100), 97.2 (ff80); trip 16.81 + stop 1.24 + service_day 2.44 + trip_schedule 52.09 MB = one schedule version
+    version_mb = 16.81 + 1.24 + 2.44 + 52.09 + 0.12
+    profile_mb = 58.0  # stop_hour_profile: ESTIMATE (Calgary measured 194 B/row x ~6.6k stops x 2 x 23 h)
+    rollup_day = 0.45  # route_daily_rollup, upper bound: every route_key x 6 bands, smallint[42]
+    fetch_day = 0.20
+    print(f"\nbudget {budget:.0f} MB (70% of {cap:.0f}); one schedule version {version_mb:.1f} MB; stop_hour_profile {profile_mb} MB (est.); rollups {rollup_day} MB/day (upper bound); fetch_log 30 d rolling {30*fetch_day:.0f} MB; bloat x{bl} (est.)\n")
+    for label, bpr in (("S2 fillfactor 100 (85.4 B/row)", 85.4), ("S2 fillfactor 80 (97.2 B/row)", 97.2), ("S2 timepoints only (90.5 B/row, 13% of rows)", 90.5)):
+        rows = per_day * (51978 / 400441 if "timepoints" in label else 1.0)
+        mb_day = rows * bpr / 1e6 * bl
+        fixed1 = version_mb + profile_mb + 30 * fetch_day
+        print(f"== {label}: {rows * bpr / 1e6:.1f} MB/day fresh, {mb_day:.1f} MB/day with bloat")
+        print("   raw days | observation | +1 version & fixed | +2 versions | +1y rollups (1 version)")
+        for d in (7, 8, 10, 14, 21, 30, 45, 60, 90):
             o = mb_day * d
-            a = o + fixed1
-            b = o + fixed2
-            c = o + fixed1 + 365 * rollup_mb_per_day
-            print(f"   {d:8d} | {o:14.0f} | {a:11.0f} | {b:12.0f} | {c:24.0f} | {'OK' if c <= budget else ('OK at launch only' if a <= budget else 'over')}")
-        mx_launch = (budget - fixed1) / mb_day
-        mx_year = (budget - fixed1 - 365 * rollup_mb_per_day) / mb_day
-        print(f"   max raw days within budget: at launch (no rollups yet) {mx_launch:.1f}; after 1 year of rollups {mx_year:.1f}\n")
+            print(f"   {d:8d} | {o:11.0f} | {o + fixed1:18.0f} | {o + fixed1 + version_mb:11.0f} | {o + fixed1 + 365 * rollup_day:22.0f}")
+        print(f"   max raw days <= budget: launch {(budget - fixed1) / mb_day:.1f}; after 1 y of rollups {(budget - fixed1 - 365 * rollup_day) / mb_day:.1f}; with 2 versions resident {(budget - fixed1 - version_mb) / mb_day:.1f}\n")
 
 
 # --------------------------------------------------------------------------- feed analysis (needs polled snapshots)
+def tkey(tr):
+    """-> (trip_id, start_date, start_time, kind). Edmonton sends ~10% of trips as `modified_trip` (no trip_id)."""
+    if tr.trip_id:
+        return tr.trip_id, tr.start_date, tr.start_time, "trip"
+    mt = tr.modified_trip
+    return mt.affected_trip_id, mt.start_date, mt.start_time, "modified"
+
+
 def snap_files() -> list[Path]:
     return sorted(SNAPS.glob("*.pb"))
 
@@ -534,37 +532,42 @@ def sched_ts(service_date: str, secs: int) -> datetime:
     return datetime(d.year, d.month, d.day, 12, tzinfo=TZ) - timedelta(hours=12) + timedelta(seconds=secs)
 
 
-def stu_pred(stu, sched: datetime | None) -> datetime | None:
-    if stu.HasField("arrival") and stu.arrival.time:
-        return datetime.fromtimestamp(stu.arrival.time, TZ)
-    if stu.HasField("arrival") and stu.arrival.HasField("delay") and sched:
-        return sched + timedelta(seconds=stu.arrival.delay)
-    return None
+def stu_pred(stu, sched: datetime | None):
+    """-> (predicted datetime | None, source) preferring arrival, then departure (time before delay)."""
+    for side in ("arrival", "departure"):
+        if stu.HasField(side):
+            sub = getattr(stu, side)
+            if sub.time:
+                return datetime.fromtimestamp(sub.time, TZ), f"{side[:3]}.time"
+            if sub.HasField("delay") and sched:
+                return sched + timedelta(seconds=sub.delay), f"{side[:3]}.delay"
+    return None, ""
 
 
 def cmd_delays(path: str = "", n: str = "12") -> None:
     """Task 3: join one snapshot to stop_times and print real delays (route, trip, stop, scheduled, predicted, delay)."""
     f = Path(path) if path else snap_files()[-1]
     m = decode(f.read_bytes())
-    trips = {e.trip_update.trip.trip_id for e in m.entity if e.HasField("trip_update")}
+    trips = {tkey(e.trip_update.trip)[0] for e in m.entity if e.HasField("trip_update")}
     sched = load_sched(trips)
     print("snapshot", f.name, "header", fmt_ts(m.header.timestamp))
-    print(f"{'route':10s} {'trip_id':10s} {'seq':>4s} {'stop':>6s} {'scheduled':>19s} {'predicted':>19s} {'delay_s':>8s}")
+    print(f"{'route':10s} {'trip_id':10s} {'seq':>4s} {'stop':>6s} {'scheduled':>19s} {'predicted':>19s} {'delay_s':>8s} src")
     shown = 0
     for e in m.entity:
         if not e.HasField("trip_update"):
             continue
         tu = e.trip_update
+        tid, sdate, _, kind = tkey(tu.trip)
         for stu in tu.stop_time_update:
-            key = (tu.trip.trip_id, stu.stop_sequence)
-            if key not in sched or not tu.trip.start_date:
+            key = (tid, stu.stop_sequence)
+            if key not in sched or not sdate:
                 continue
             sid, secs = sched[key]
-            sc = sched_ts(tu.trip.start_date, secs)
-            pr = stu_pred(stu, sc)
+            sc = sched_ts(sdate, secs)
+            pr, src = stu_pred(stu, sc)
             if pr is None:
                 continue
-            print(f"{tu.trip.route_id:10s} {tu.trip.trip_id:10s} {stu.stop_sequence:4d} {sid:>6s} {sc:%m-%d %H:%M:%S %Z} {pr:%m-%d %H:%M:%S %Z} {int((pr - sc).total_seconds()):8d}")
+            print(f"{tu.trip.route_id or '(' + kind + ')':10s} {tid:10s} {stu.stop_sequence:4d} {sid:>6s} {sc:%m-%d %H:%M:%S %Z} {pr:%m-%d %H:%M:%S %Z} {int((pr - sc).total_seconds()):8d} {src}")
             shown += 1
             break  # one row per trip -> variety
         if shown >= int(n):
@@ -590,6 +593,8 @@ def cmd_analyze() -> None:
     ent, stus, trips_n = [], [], []
     pres = Counter()
     trel, srel = Counter(), Counter()
+    dirs = Counter()
+    sched_agree = Counter()
     total_stu = 0
     keys = set()
     keys_by_snap = []
@@ -607,6 +612,12 @@ def cmd_analyze() -> None:
             t += 1
             n_tu += 1
             tr = tu.trip
+            tid, sdate, stime, kind = tkey(tr)
+            pres["trip.kind=" + kind] += 1
+            pres["resolved.trip_id"] += bool(tid)
+            pres["resolved.start_date"] += bool(sdate)
+            pres["resolved.start_time"] += bool(stime)
+            dirs[tr.direction_id if tr.HasField("direction_id") else "absent"] += 1
             for fld in ("trip_id", "start_date", "start_time", "route_id", "direction_id"):
                 pres["trip." + fld] += tr.HasField(fld)
             pres["tu.vehicle"] += tu.HasField("vehicle")
@@ -622,10 +633,10 @@ def cmd_analyze() -> None:
                     pres[f"stu.{side}"] += stu.HasField(side)
                     if stu.HasField(side):
                         sub = getattr(stu, side)
-                        for fl in ("time", "delay", "uncertainty"):
+                        for fl in ("time", "delay", "uncertainty", "scheduled_time"):
                             pres[f"stu.{side}.{fl}"] += sub.HasField(fl)
                 srel[STOP_REL.get(stu.schedule_relationship, stu.schedule_relationship)] += 1
-                k = (tr.start_date, tr.trip_id, stu.stop_sequence)
+                k = (sdate, tid, stu.stop_sequence)
                 ks.add(k)
         ent.append(e); trips_n.append(t); stus.append(s); keys_by_snap.append(ks); keys |= ks
     avg = lambda v: sum(v) / len(v)
@@ -633,7 +644,12 @@ def cmd_analyze() -> None:
     print("\nfield presence (counts over all distinct snapshots; trips =", n_tu, "stus =", n_stu, "):")
     for k, v in sorted(pres.items()):
         den = n_stu if k.startswith("stu.") else n_tu
+        if k.startswith("stu.arrival.") or k == "stu.arrival":
+            den = max(1, pres["stu.arrival"]) if k != "stu.arrival" else n_stu
+        if k.startswith("stu.departure.") :
+            den = max(1, pres["stu.departure"])
         print(f"  {k:28s} {v:>10,d}  {100*v/den:6.2f}%" if not k.startswith("entity_kind") else f"  {k:28s} {v:>10,d}")
+    print("trip.direction_id values:", dict(dirs))
     print("trip schedule_relationship:", dict(trel))
     print("stop schedule_relationship:", dict(srel))
     span = distinct[-1] - distinct[0]
@@ -648,6 +664,44 @@ def cmd_analyze() -> None:
     sched = load_sched(rt_trips)
     hit = sum(1 for k in keys if (k[1], k[2]) in sched)
     print(f"(trip_id, stop_sequence) found in stop_times.txt: {hit}/{len(keys)} = {100*hit/max(1,len(keys)):.2f}%")
+    # which side carries the signal?
+    sides, internal, last_only, dup_entities = Counter(), Counter(), Counter(), Counter()
+    m = uniq[-1][1]
+    seen_tid = Counter(tkey(en.trip_update.trip)[:3] for en in m.entity if en.HasField("trip_update"))
+    dup_entities["same (trip_id,start_date,start_time) appears in >1 entity (last snapshot)"] = sum(1 for v in seen_tid.values() if v > 1)
+    for en in m.entity:
+        if not en.HasField("trip_update"):
+            continue
+        stl = list(en.trip_update.stop_time_update)
+        for i, stu in enumerate(stl):
+            a_, d_ = stu.HasField("arrival"), stu.HasField("departure")
+            sides[("arr+dep" if a_ and d_ else "arr only" if a_ else "dep only" if d_ else "neither", "SKIPPED" if stu.schedule_relationship == 1 else "ok")] += 1
+            if a_ and not d_:
+                last_only["last stu in entity" if i == len(stl) - 1 else "not last"] += 1
+            for side in (stu.arrival, stu.departure):
+                if side.time and side.scheduled_time and side.HasField("delay"):
+                    internal[side.delay == side.time - side.scheduled_time] += 1
+    print("stu sides (last snapshot):", dict(sides))
+    print("arrival-only stus are the last stu of the entity?", dict(last_only))
+    print("delay == time - scheduled_time (all sides with all three):", dict(internal))
+    print("entity dup check:", dict(dup_entities))
+    # duplicate trip entities: same (trip_id, start_date, start_time) in several entities
+    grp = defaultdict(list)
+    for en in m.entity:
+        if en.HasField("trip_update"):
+            tu = en.trip_update
+            grp[tkey(tu.trip)[:3]].append(({z.stop_sequence: (z.arrival.time or z.departure.time) for z in tu.stop_time_update}, tkey(tu.trip)[3], tu.trip.schedule_relationship))
+    dd = Counter()
+    for k, v in grp.items():
+        if len(v) > 1:
+            dd["keys with >1 entity"] += 1
+            base = v[0][0]
+            for o in v[1:]:
+                common = set(base) & set(o[0])
+                dd["pairs"] += 1
+                dd["pairs with identical predictions on common stops"] += all(base[q] == o[0][q] for q in common)
+                dd["pairs with a different stop-sequence set"] += set(base) != set(o[0])
+    print("duplicate entities per trip key (last snapshot):", dict(dd), "entity ids unique:", len({en.id for en in m.entity}) == len(m.entity))
     # route_id agreement
     rmap = dict(zip(t["trip_id"], t["route_id"]))
     rr = Counter()
@@ -655,44 +709,65 @@ def cmd_analyze() -> None:
         for en in m.entity:
             if en.HasField("trip_update") and en.trip_update.trip.trip_id in rmap:
                 rr[rmap[en.trip_update.trip.trip_id] == en.trip_update.trip.route_id] += 1
+    # scheduled_time check: does my (start_date noon-12h + stop_times secs) equal the feed's own scheduled_time?
+    ag = Counter()
+    m = uniq[-1][1]
+    for en in m.entity:
+        if not en.HasField("trip_update"):
+            continue
+        tid, sdate, _, _k = tkey(en.trip_update.trip)
+        for stu in en.trip_update.stop_time_update:
+            side = stu.departure if stu.departure.scheduled_time else stu.arrival
+            if side.scheduled_time and (tid, stu.stop_sequence) in sched and sdate:
+                mine = int(sched_ts(sdate, sched[(tid, stu.stop_sequence)][1]).timestamp())
+                ag[mine == side.scheduled_time] += 1
+                if mine != side.scheduled_time:
+                    ag["diff_s:" + str(mine - side.scheduled_time)] += 1
+    print("my scheduled timestamp == feed scheduled_time (last snapshot):", dict(ag.most_common(6)))
     print("RT route_id == static trips.route_id (last snapshot):", dict(rr))
     # future trips: start of trip vs header
     lead = []
     m = uniq[-1][1]
     for en in m.entity:
-        if en.HasField("trip_update") and en.trip_update.trip.start_date and en.trip_update.trip.start_time:
-            tr = en.trip_update.trip
-            h, mi, se = map(int, tr.start_time.split(":"))
-            lead.append((sched_ts(tr.start_date, h * 3600 + mi * 60 + se).timestamp() - m.header.timestamp) / 60)
+        if en.HasField("trip_update"):
+            _t, sdate, stime, _k = tkey(en.trip_update.trip)
+            if not (sdate and stime):
+                continue
+            h, mi, se = map(int, stime.split(":"))
+            lead.append((sched_ts(sdate, h * 3600 + mi * 60 + se).timestamp() - m.header.timestamp) / 60)
     if lead:
         lead.sort()
         print(f"trip start minus header (min), last snapshot: min {lead[0]:.0f}, p50 {lead[len(lead)//2]:.0f}, p90 {lead[int(len(lead)*.9)]:.0f}, max {lead[-1]:.0f}; trips not yet started: {sum(1 for v in lead if v > 0)}/{len(lead)}")
     # passed stops: follow 3 trips with most appearances
     appear = Counter()
     for ks in keys_by_snap:
-        for tid in {k[1] for k in ks}:
+        for tid in {k[1] for k in ks if k[1]}:
             appear[tid] += 1
     print("\npassed-stop trace (3 trips seen in most snapshots): per snapshot -> (min stop_seq present, n stops, predicted time of the first stop)")
     for tid, c in appear.most_common(3):
         print(" trip", tid, "in", c, "snapshots")
-        for f, m in uniq:
+        for ii, (f, m) in enumerate(uniq):
+            if ii % 6:
+                continue
             for en in m.entity:
-                if en.HasField("trip_update") and en.trip_update.trip.trip_id == tid:
+                if en.HasField("trip_update") and tkey(en.trip_update.trip)[0] == tid:
                     stl = list(en.trip_update.stop_time_update)
                     if stl:
                         a = stl[0]
                         pt = a.arrival.time or a.departure.time
-                        print(f"   {m.header.timestamp} {datetime.fromtimestamp(m.header.timestamp, TZ):%H:%M:%S} seq {a.stop_sequence}..{stl[-1].stop_sequence} n={len(stl)} first_pred={datetime.fromtimestamp(pt, TZ):%H:%M:%S}")
+                        past = sum(1 for z in stl if (z.arrival.time or z.departure.time) and (z.arrival.time or z.departure.time) < m.header.timestamp)
+                        print(f"   hdr {datetime.fromtimestamp(m.header.timestamp, TZ):%H:%M:%S} seq {a.stop_sequence}..{stl[-1].stop_sequence} n={len(stl)} first_pred={datetime.fromtimestamp(pt, TZ):%H:%M:%S} stops_with_pred_before_hdr={past}")
     # prediction movement for one stop across snapshots
     print("\nprediction movement (max-min of arrival.time per trip-stop across snapshots, seconds): ")
     pred = defaultdict(list)
     for f, m in uniq:
         for en in m.entity:
             if en.HasField("trip_update"):
-                tr = en.trip_update.trip
+                tid, sdate, _, _k = tkey(en.trip_update.trip)
                 for stu in en.trip_update.stop_time_update:
-                    if stu.arrival.time:
-                        pred[(tr.start_date, tr.trip_id, stu.stop_sequence)].append(stu.arrival.time)
+                    tm = stu.arrival.time or stu.departure.time
+                    if tm and tid:
+                        pred[(sdate, tid, stu.stop_sequence)].append(tm)
     rng = sorted(max(v) - min(v) for v in pred.values() if len(v) >= 5)
     if rng:
         print(f"  trip-stops seen >=5 times: {len(rng):,}; range p50 {rng[len(rng)//2]}, p90 {rng[int(len(rng)*.9)]}, max {rng[-1]}")
@@ -717,7 +792,7 @@ def cmd_fixtures(*names: str) -> None:
         out.write_bytes(raw)
         for en in m.entity:
             if en.HasField("trip_update"):
-                trip_ids.add(en.trip_update.trip.trip_id)
+                trip_ids.add(tkey(en.trip_update.trip)[0])
     x = STATIC / "x"
     trips = pl.read_csv(x / "trips.txt", infer_schema_length=0)
     st = pl.read_csv(x / "stop_times.txt", infer_schema_length=0)
@@ -728,14 +803,16 @@ def cmd_fixtures(*names: str) -> None:
     print(f"RT trips referenced: {len(trip_ids)}; found in static: {len((trip_ids) & set(trips['trip_id'].to_list()))}; plus {len(extra)} after-midnight trips")
     t = trips.filter(pl.col("trip_id").is_in(list(keep)))
     s = st.filter(pl.col("trip_id").is_in(list(keep)))
-    t.write_csv(mini / "trips.txt")
-    s.write_csv(mini / "stop_times.txt")
+    t.select("route_id", "service_id", "trip_id", "trip_headsign", "direction_id", "block_id", "shape_id").write_csv(mini / "trips.txt")
+    s.select("trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence", "timepoint").write_csv(mini / "stop_times.txt")
     r = pl.read_csv(x / "routes.txt", infer_schema_length=0)
     r.filter(pl.col("route_id").is_in(t["route_id"].to_list())).write_csv(mini / "routes.txt")
     sp = pl.read_csv(x / "stops.txt", infer_schema_length=0)
-    sp.filter(pl.col("stop_id").is_in(s["stop_id"].to_list())).write_csv(mini / "stops.txt")
+    sp.filter(pl.col("stop_id").is_in(s["stop_id"].to_list())).select("stop_id", "stop_code", "stop_name", "stop_lat", "stop_lon", "location_type").write_csv(mini / "stops.txt")
     svc = t["service_id"].unique().to_list()
     for nm in ("calendar", "calendar_dates"):
+        if not (x / f"{nm}.txt").exists():
+            continue  # Edmonton ships no calendar.txt
         d = pl.read_csv(x / f"{nm}.txt", infer_schema_length=0)
         d.filter(pl.col("service_id").is_in(svc)).write_csv(mini / f"{nm}.txt")
     (mini / "agency.txt").write_bytes((x / "agency.txt").read_bytes())
@@ -746,7 +823,153 @@ def cmd_fixtures(*names: str) -> None:
     print("RT trip_ids NOT in static (ADDED/unmatched):", sorted(trip_ids - set(trips["trip_id"].to_list())))
 
 
-COMMANDS = {"fetch": cmd_fetch, "poll": cmd_poll, "static": cmd_static, "sched_per_day": cmd_sched_per_day, "storage": cmd_storage, "storage2": cmd_storage2, "projection": cmd_projection, "delays": cmd_delays, "analyze": cmd_analyze, "fixtures": cmd_fixtures}
+def cmd_s2(service_date: str = "2026-12-15") -> None:
+    """Task 5 (Edmonton, plan 4a S2): measure the CURRENT contract layout with real static rows.
+
+    trip_schedule (int[] x3 per trip), observation (4a columns), trip/stop/route/service_day (0001 + serial idx),
+    route_daily_rollup (smallint[] hist), update-bloat with/without fillfactor. Schema `spike3`.
+    """
+    import random
+
+    import polars as pl
+    import psycopg
+    from datetime import date
+
+    random.seed(3)
+    s = load_static()
+    x = STATIC / "x"
+    sd = date.fromisoformat(service_date)
+    stt = pl.read_csv(x / "stop_times.txt", infer_schema_length=0, columns=["trip_id", "arrival_time", "stop_id", "stop_sequence", "timepoint"]).with_columns(seq=pl.col("stop_sequence").cast(pl.Int32))
+    act = active_services(s["calendar"], s["calendar_dates"], sd)
+    trips_day = s["trips"].filter(pl.col("service_id").is_in(list(act))).select("trip_id", "route_id")
+    day = stt.join(trips_day, on="trip_id", how="inner")
+    print(f"{sd} ({sd.strftime('%A')}): trips={trips_day.height:,} trip-stops={day.height:,} timepoints={day.filter(pl.col('timepoint')=='1').height:,}")
+    trip_idx = {t: i for i, t in enumerate(s["trips"]["trip_id"].to_list(), 1)}
+    stop_idx = {t: i for i, t in enumerate(s["stops"]["stop_id"].to_list(), 1)}
+    with psycopg.connect(PG_DSN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("drop schema if exists spike3 cascade; create schema spike3; set search_path = spike3")
+        cur.execute("""
+        create table trip (version_id int not null, trip_id text not null, route_id text not null, service_id text not null, direction_id smallint, headsign text, trip_idx int not null unique, primary key (version_id, trip_id));
+        create table stop (version_id int not null, stop_id text not null, stop_code text, name text not null, lat double precision, lon double precision, stop_idx int not null unique, primary key (version_id, stop_id));
+        create table service_day (version_id int not null, service_date date not null, service_id text not null, primary key (version_id, service_date, service_id));
+        create table trip_schedule (trip_idx int primary key references trip(trip_idx) on delete cascade, stop_sequences int[] not null, stop_idx int[] not null, arrival_secs int[] not null);
+        create table observation (service_date date not null, trip_idx int not null references trip(trip_idx), stop_sequence smallint not null, delay_secs int, stop_rel smallint not null, n_updates smallint not null default 1, last_seen_secs int not null, primary key (service_date, trip_idx, stop_sequence), check (stop_rel = 1 or delay_secs is not null));
+        create table route_daily_rollup (service_date date not null, route_key text not null, time_band smallint not null, n int not null, n_on_time int not null, n_early int not null, n_late int not null, n_skipped int not null, n_low_conf int not null, p50_delay int, p90_delay int, delay_hist smallint[] not null, trips_scheduled int not null, trips_observed int not null, trips_cancelled int not null, coverage numeric(4,3) not null, primary key (service_date, route_key, time_band));
+        create table fetch_log (fetched_at timestamptz primary key, feed_timestamp timestamptz, ok boolean not null, duplicate boolean not null default false, http_status smallint, bytes int, entity_count int, stu_count int, error text);
+        """)
+        def copy(table, rows):
+            with cur.copy(f"copy spike3.{table} from stdin") as cp:
+                for r in rows:
+                    cp.write_row(r)
+        t = s["trips"]
+        copy("trip", [(1, a, b, c, int(d) if d else None, e, trip_idx[a]) for a, b, c, d, e in zip(t["trip_id"], t["route_id"], t["service_id"], t["direction_id"], t["trip_headsign"])])
+        st_ = s["stops"]
+        copy("stop", [(1, a, b, c or "", float(d) if d.strip() else None, float(e) if e.strip() else None, stop_idx[a]) for a, b, c, d, e in zip(st_["stop_id"], st_["stop_code"], st_["stop_name"], st_["stop_lat"], st_["stop_lon"])])
+        sdrows = []
+        for r in s["calendar_dates"].to_dicts():
+            if r["exception_type"] == "1":
+                sdrows.append((1, datetime.strptime(r["date"], "%Y%m%d").date(), r["service_id"]))
+        copy("service_day", sdrows)
+        g = stt.sort(["trip_id", "seq"]).group_by("trip_id", maintain_order=True).agg(seqs=pl.col("seq"), sids=pl.col("stop_id"), arr=pl.col("arrival_time"))
+        copy("trip_schedule", [(trip_idx[a], b.to_list(), [stop_idx[z] for z in c], [hms(z) for z in d]) for a, b, c, d in zip(g["trip_id"], g["seqs"], g["sids"], g["arr"])])
+        cur.execute("analyze")
+        def sz(t, extra=""):
+            cur.execute("select pg_total_relation_size(%s), pg_relation_size(%s), pg_indexes_size(%s)", [f"spike3.{t}"] * 3)
+            tot, heap, idx = cur.fetchone()
+            cur.execute(f"select count(*) from spike3.{t}")
+            n = cur.fetchone()[0]
+            print(f"  {t+extra:34s} rows={n:>10,d} total={tot/1e6:8.2f} MB heap={heap/1e6:8.2f} idx={idx/1e6:7.2f} B/row={tot/max(n,1):7.1f}")
+            return tot
+        print("schedule tables (one full Edmonton zip):")
+        for tb in ("trip", "stop", "service_day", "trip_schedule"):
+            sz(tb)
+        # observation: one full day
+        obs = [(sd, trip_idx[a], int(b), int(random.gauss(30, 120)), 0, random.randint(1, 8), random.randint(0, 80000)) for a, b in zip(day["trip_id"], day["seq"])]
+        copy("observation", obs)
+        cur.execute("analyze spike3.observation")
+        print("observation (plan 4a columns), one full day:")
+        sz("observation", " fresh")
+        cur.execute("alter table spike3.observation set (autovacuum_enabled = false)")
+        for i in range(4):
+            cur.execute("update spike3.observation set delay_secs = delay_secs + 1, n_updates = n_updates + 1, last_seen_secs = last_seen_secs + 60")
+        sz("observation", " 4 upd passes, no vacuum")
+        cur.execute("select n_tup_upd, n_tup_hot_upd from pg_stat_user_tables where schemaname='spike3' and relname='observation'")
+        print("   n_tup_upd, n_tup_hot_upd (fillfactor 100):", cur.fetchone())
+        cur.execute("create table spike3.obs80 (like spike3.observation including all) with (fillfactor = 80, autovacuum_enabled = false)")
+        cur.execute("insert into spike3.obs80 select * from spike3.observation")
+        cur.execute("vacuum full spike3.obs80")
+        sz("obs80", " fresh, ff80")
+        for i in range(4):
+            cur.execute("update spike3.obs80 set delay_secs = delay_secs + 1, n_updates = n_updates + 1, last_seen_secs = last_seen_secs + 60")
+        sz("obs80", " 4 upd passes, ff80, no vacuum")
+        cur.execute("select n_tup_upd, n_tup_hot_upd from pg_stat_user_tables where schemaname='spike3' and relname='obs80'")
+        print("   n_tup_upd, n_tup_hot_upd (fillfactor 80):", cur.fetchone())
+        # timepoints-only
+        tp = day.filter(pl.col("timepoint") == "1")
+        cur.execute("create table spike3.obs_tp (like spike3.observation including all)")
+        copy("obs_tp", [(sd, trip_idx[a], int(b), 30, 0, 3, 40000) for a, b in zip(tp["trip_id"], tp["seq"])])
+        sz("obs_tp", " (timepoints only)")
+        # rollup upper bound
+        nrk = s["routes"].height
+        hist = "{" + ",".join(str(random.randint(0, 40)) for _ in range(42)) + "}"
+        copy("route_daily_rollup", [(sd, rk, b, 100, 70, 10, 20, 0, 3, 30, 400, hist, 20, 19, 1, 0.97) for rk in s["routes"]["route_short_name"].unique().to_list() for b in range(6)])
+        print("rollup (every route_key x 6 bands, upper bound):")
+        sz("route_daily_rollup")
+        t0 = datetime(2026, 12, 15, tzinfo=UTC)
+        copy("fetch_log", [(t0 + timedelta(seconds=60 * i), t0, True, False, 200, 1100000, 975, 14000, None) for i in range(1440)])
+        sz("fetch_log", " (1 day @60s)")
+        cur.execute("select count(distinct route_short_name) from (select 1) q, (select 1) r where false") if False else None
+
+
+def cmd_obsfrac(service_date: str = "") -> None:
+    """Task 5: share of SCHEDULED trip-stops (for the service date) that appear in >=1 snapshot, by scheduled-time window.
+
+    Reports the fraction for stops scheduled inside [first header + 0, last header + H] for several H (look-ahead),
+    plus the feed's look-ahead horizon (max predicted time - header) and the past-looking extent.
+    """
+    import polars as pl
+    from datetime import date
+
+    files = snap_files()
+    msgs = [decode(f.read_bytes()) for f in files]
+    t0, t1 = msgs[0].header.timestamp, msgs[-1].header.timestamp
+    keys, sdates = set(), Counter()
+    horizon, past = [], []
+    for m in msgs:
+        for en in m.entity:
+            tu = en.trip_update
+            tid, sd, _, _k = tkey(tu.trip)
+            sdates[sd] += 1
+            for z in tu.stop_time_update:
+                keys.add((sd, tid, z.stop_sequence))
+                tm = z.arrival.time or z.departure.time
+                if tm:
+                    horizon.append(tm - m.header.timestamp)
+    horizon.sort()
+    print("start_dates seen:", dict(sdates))
+    print(f"pred time minus header (s): min {horizon[0]}, p1 {horizon[len(horizon)//100]}, p50 {horizon[len(horizon)//2]}, p99 {horizon[len(horizon)*99//100]}, max {horizon[-1]}  => look-ahead {horizon[-1]/3600:.1f} h, oldest kept {horizon[0]/60:.0f} min before header")
+    sd = service_date or sdates.most_common(1)[0][0]
+    d = datetime.strptime(sd, "%Y%m%d").date()
+    stt = load_static()
+    act = active_services(stt["calendar"], stt["calendar_dates"], d)
+    tr = stt["trips"].filter(pl.col("service_id").is_in(list(act))).select("trip_id", "route_id")
+    st = pl.read_csv(STATIC / "x" / "stop_times.txt", infer_schema_length=0, columns=["trip_id", "arrival_time", "stop_sequence"]).join(tr, on="trip_id", how="inner")
+    base = datetime(d.year, d.month, d.day, 12, tzinfo=TZ) - timedelta(hours=12)
+    st = st.with_columns(ts=pl.col("arrival_time").map_elements(lambda a: int((base + timedelta(seconds=hms(a))).timestamp()), return_dtype=pl.Int64))
+    print(f"service date {sd}: scheduled trips {tr.height:,}, trip-stops {st.height:,}; distinct RT keys for that date: {sum(1 for k in keys if k[0]==sd):,}")
+    for lo, hi, lbl in ((t0, t1, "scheduled inside the poll window"), (t0, t1 + 1800, "window + 30 min"), (t0 - 3600, t1 + 3600, "window +/- 1 h")):
+        sub = st.filter((pl.col("ts") >= lo) & (pl.col("ts") <= hi))
+        found = sum(1 for a, b in zip(sub["trip_id"], sub["stop_sequence"]) if (sd, a, int(b)) in keys)
+        print(f"  {lbl}: {found:,}/{sub.height:,} = {100*found/max(1,sub.height):.1f}% of scheduled trip-stops seen")
+    # which scheduled trips never appear at all (inside window)
+    sub = st.filter((pl.col("ts") >= t0) & (pl.col("ts") <= t1))
+    rt_trips = {k[1] for k in keys if k[0] == sd}
+    trip_in = set(sub["trip_id"].to_list())
+    print(f"  trips with a stop scheduled in window: {len(trip_in):,}; of those present in RT at all: {len(trip_in & rt_trips):,} ({100*len(trip_in & rt_trips)/max(1,len(trip_in)):.1f}%)")
+    print(f"  RT trips (for {sd}) not in static schedule for that date: {len(rt_trips - set(tr['trip_id'].to_list()))}")
+
+
+COMMANDS = {"fetch": cmd_fetch, "poll": cmd_poll, "static": cmd_static, "sched_per_day": cmd_sched_per_day, "storage": cmd_storage, "storage2": cmd_storage2, "projection": cmd_projection, "delays": cmd_delays, "analyze": cmd_analyze, "fixtures": cmd_fixtures, "s2": cmd_s2, "obsfrac": cmd_obsfrac}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
