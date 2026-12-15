@@ -40,8 +40,12 @@ if (Step 'Folders and toolchain' "Create $Root\{app,data,logs,bin,python,uv-cach
 # 3. Service account
 $principalArgs = @{}
 $cred = $null
+$acct = $null
 if ($Account -eq 'SYSTEM') {
-    if (Step 'Account' 'The task will run as NT AUTHORITY\SYSTEM (no password needed).') { $principalArgs = @{ User = 'SYSTEM'; LogonType = 'ServiceAccount' } }
+    if (Step 'Account' 'The task will run as NT AUTHORITY\SYSTEM (no password needed).') {
+        $acct = 'SYSTEM'
+        $principalArgs = @{ Principal = (New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Limited) }
+    }
 } else {
     $exists = Get-LocalUser -Name $Account -ErrorAction SilentlyContinue
     if (Step 'Account' "The task will run as $Account$(if (-not $exists) { ' (created now as a standard local user, password never expires, not an administrator)' }). You will be asked for its password; it is used once and not stored in any file.") {
@@ -50,14 +54,21 @@ if ($Account -eq 'SYSTEM') {
             $cred = Get-Credential -UserName $Account -Message "Choose a password for the new account $Account"
             New-LocalUser -Name $Account -Password $cred.Password -PasswordNeverExpires -UserMayNotChangePassword -Description 'ctrt collector service account' | Out-Null
         }
+        $acct = $Account
         $principalArgs = @{ User = $cred.UserName; Password = $cred.GetNetworkCredential().Password; RunLevel = 'Limited' }
     }
 }
 
-# 4. Permissions and .env
-if (Step 'Permissions and .env' "Grant $Account Modify on $Root. Create $app\backend\.env from a template if absent, readable only by $Account and Administrators.") {
-    $acct = if ($Account -eq 'SYSTEM') { 'SYSTEM' } else { $Account }
-    icacls $Root /grant "${acct}:(OI)(CI)M" /grant 'Administrators:(OI)(CI)F' | Out-Null
+# 4. Permissions and .env. No inherited rights from C:\ (Authenticated Users would have Modify there,
+# and the stop script runs as SYSTEM at shutdown): the service account may only read the code and
+# toolchain, and write only data, logs and the uv cache.
+if (-not $acct) { throw 'No service account was chosen in step 3, so permissions and the task cannot be set up. Re-run and accept step 3.' }
+if (Step 'Permissions and .env' "Remove inherited ACLs from $Root. Administrators and SYSTEM: Full. ${acct}: Read+Execute on everything, Modify only on data, logs, uv-cache. Create $app\backend\.env from a template if absent, readable only by $acct, SYSTEM and Administrators.") {
+    icacls $Root /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' | Out-Null
+    if ($acct -ne 'SYSTEM') {
+        icacls $Root /grant:r "${acct}:(OI)(CI)RX" | Out-Null
+        'data', 'logs', 'uv-cache' | ForEach-Object { icacls "$Root\$_" /grant:r "${acct}:(OI)(CI)M" | Out-Null }
+    }
     $env_ = "$app\backend\.env"
     if (-not (Test-Path $env_)) {
         @"
@@ -68,9 +79,11 @@ HEALTHCHECK_URL=
 # Optional overrides (defaults in docs/plan.md section 3): POLL_SECONDS=60 FLUSH_SECONDS=900
 "@ | Set-Content -Encoding ascii $env_
     }
-    icacls $env_ /inheritance:r /grant "${acct}:R" /grant 'Administrators:F' /grant 'SYSTEM:R' | Out-Null
+    icacls $env_ /inheritance:r /grant:r "${acct}:R" 'Administrators:F' 'SYSTEM:R' | Out-Null
     Write-Host "Now edit $env_ (DATABASE_URL, HEALTHCHECK_URL). The installer never sees these values."
-}
+    Write-Host "`nResulting ACLs (check: no 'Users' / 'Authenticated Users' write access):"
+    $env_, "$Root", "$Root\bin", "$Root\data" | ForEach-Object { icacls $_ | Select-Object -SkipLast 2 }
+} else { Write-Warning "Skipped: $Root keeps ACLs inherited from C:\ (a standard user may be able to edit the scripts)." }
 
 # 5. Power: AC sleep and hibernate off (AC values only)
 if (Step 'Power' "Current: $((powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE | Select-String 'Current AC').Line.Trim()). Set standby-timeout-ac 0 and hibernate-timeout-ac 0 (never sleep on AC).") {

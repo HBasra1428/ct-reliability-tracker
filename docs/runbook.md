@@ -37,7 +37,7 @@ Layout: `C:\ctrt\{app,data,logs,bin,python,uv-cache}`. `uv`, Python and the venv
 
 ### First-time install
 Prerequisites (run yourself if missing): `winget install Git.Git`, `winget install astral-sh.uv`.
-Then, in an **Administrator** PowerShell, from a checkout of the repo:
+The installer clones from `origin/main`, so **W4 must be merged and pushed to `main` first**. Then, in an **Administrator** PowerShell, from a checkout of the repo:
 ```powershell
 powershell -ExecutionPolicy Bypass -File backend\deploy\windows\install.ps1
 ```
@@ -73,7 +73,7 @@ Get-ScheduledTask ctrt-collector | Get-ScheduledTaskInfo                    # La
 Get-Content -Wait -Tail 50 (Get-ChildItem C:\ctrt\logs\collector-*.log | Sort LastWriteTime | Select -Last 1)
 cd C:\ctrt\app\backend; $env:HEARTBEAT_FILE='C:\ctrt\data\heartbeat'; C:\ctrt\bin\uv.exe run --frozen ctrt healthcheck
 ```
-Logs rotate daily and are deleted after 14 days. The task restarts the supervisor on failure; the
+Each collector start writes a new log file `collector-YYYYMMDD-HHMMSS.log`; files older than 14 days are deleted. The task restarts the supervisor on failure; the
 supervisor restarts the collector 15 s after any non-zero exit (including watchdog exit 3). Kill test:
 `Stop-Process -Name python -Force` → back in ~20 s. Note `stop-collector.ps1` uses the heartbeat to see
 whether the collector is running.
@@ -115,7 +115,7 @@ commands above. Stop the home collector first.
 
 ## Monitoring
 - **healthchecks.io** emails when no ping arrives for 15 + 30 min.
-- **`freshness.yml`** (daily 15:15 UTC) runs `ctrt check-freshness`: fails if the newest ok `flush_log`
+- **`freshness.yml`** (daily 15:15 UTC; secondary to healthchecks.io) runs `ctrt check-freshness`: fails if the newest ok `flush_log`
   row is > 60 min old or the last 24 h of `fetch_log` is < 90% ok. Run it by hand:
   `uv run ctrt check-freshness` (in `backend`, with `DATABASE_URL` set).
 
@@ -142,3 +142,13 @@ keeps its buffer and retries with back-off (up to 5 min), so short outages lose 
 order: Neon status page / console (project suspended? storage cap hit?), the password (rotated?),
 the machine's network. Fix, then watch the next flush succeed. If the buffer cap is hit (~400k keys),
 the oldest keys are dropped and the log says so.
+
+## Gotchas
+- **GitHub disables scheduled workflows after 60 days without repo activity** (`freshness.yml`,
+  `import-schedule.yml`). Re-enable: repo → Actions → the workflow → "Enable workflow" (or push any
+  commit). healthchecks.io is the primary alert; don't rely on `freshness.yml` alone.
+- **The 100 CU-h/month cap is per project**, so experiments on the Neon `dev` branch count against
+  the same budget as production. Keep `dev` quiet (stop test collectors).
+- **Permissions:** `install.ps1` strips inherited ACLs from `C:\ctrt` (otherwise any local user could
+  edit scripts that run as SYSTEM at shutdown). The service account can read the code and write only
+  `data`, `logs`, `uv-cache`. Keep it that way when adding files.

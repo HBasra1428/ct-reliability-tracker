@@ -23,11 +23,13 @@ if (Test-Path (Join-Path $Root 'python')) {   # install.ps1 layout: nothing outs
     $env:UV_CACHE_DIR = Join-Path $Root 'uv-cache'
 }
 
-function Write-Sup($msg) {
-    Add-Content (Join-Path $LogDir "collector-$(Get-Date -Format yyyyMMdd).log") "$(Get-Date -Format s) SUPERVISOR $msg"
+function New-LogName { Join-Path $LogDir "collector-$(Get-Date -Format yyyyMMdd-HHmmss).log" }
+$script:Log = New-LogName
+function Write-Sup($msg) {   # a log problem (e.g. a sharing violation) must never kill the supervisor
+    try { Add-Content $script:Log "$(Get-Date -Format s) SUPERVISOR $msg" } catch { }
 }
 function Remove-OldLogs {
-    Get-ChildItem $LogDir -Filter 'collector-*.log' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepLogDays) } | Remove-Item -Force
+    Get-ChildItem $LogDir -Filter 'collector-*.log' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepLogDays) } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
 Set-Location $Backend
@@ -36,7 +38,7 @@ Write-Sup "supervisor started (backend=$Backend)"
 $lastClean = Get-Date -Format yyyyMMdd
 while ($true) {
     Remove-OldLogs
-    $log = Join-Path $LogDir "collector-$(Get-Date -Format yyyyMMdd).log"
+    $script:Log = New-LogName; $log = $script:Log
     # cmd does the >> redirection: Start-Process can't append and can't merge stderr into stdout.
     $p = Start-Process -FilePath $env:ComSpec -PassThru -NoNewWindow -ArgumentList `
         "/c", "`"`"$Uv`" run --frozen ctrt collect >> `"$log`" 2>&1`""

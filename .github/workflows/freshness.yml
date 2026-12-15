@@ -12,9 +12,6 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    env:
-      # Repo secret DATABASE_URL: Neon production, direct connection string.
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -23,3 +20,6 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - run: uv sync --frozen --no-dev
       - run: uv run ctrt check-freshness
+        env:
+          # Repo secret DATABASE_URL: Neon production, direct connection string.
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
