@@ -57,6 +57,8 @@ class Collector:
         self._next_flush_try = 0.0
         self._beat = time.monotonic()
         self._flush_lock = threading.Lock()
+        self._done = threading.Event()
+        self.final_retry_delay = 2.0
 
     # ---- one poll -------------------------------------------------------------------------
     def poll_once(self) -> None:
@@ -87,7 +89,9 @@ class Collector:
             self.last_ok_fetch = now
         self.fetch_rows.append(rec)
         if len(self.fetch_rows) > FETCH_LOG_CAP:
-            del self.fetch_rows[: len(self.fetch_rows) - FETCH_LOG_CAP]
+            n = len(self.fetch_rows) - FETCH_LOG_CAP
+            log.warning("fetch_log buffer full: dropping %d oldest rows", n)
+            del self.fetch_rows[:n]
         log.debug(
             "poll ok=%s status=%s dup=%s err=%s", rec.ok, rec.http_status, rec.duplicate, rec.error
         )
@@ -134,7 +138,7 @@ class Collector:
                 self.last_flush_ok = self.clock()
                 return True
             try:
-                args = (self.buf, self.fetch_rows, self._metrics_dict(), self.polls_since)
+                args = (self.buf, self.fetch_rows, self._metrics_dict(), len(self.fetch_rows))
                 st = self.flush_fn(*args)
             except Exception as exc:
                 self.flush_failures += 1
@@ -173,10 +177,6 @@ class Collector:
             self.last_flush_ok = self.clock()
             self._ping("")
             return True
-
-    @property
-    def polls_since(self) -> int:
-        return len(self.fetch_rows)
 
     def _metrics_dict(self) -> dict:
         d = dict(self.metrics)
@@ -230,7 +230,7 @@ class Collector:
         if sf.exists():  # stale from an earlier shutdown: would stop us immediately
             log.warning("removing stale stop file %s", sf)
             sf.unlink(missing_ok=True)
-        threading.Thread(target=self._watchdog, args=(stop,), daemon=True, name="watchdog").start()
+        threading.Thread(target=self._watchdog, daemon=True, name="watchdog").start()
         next_tick = time.monotonic()
         next_flush = next_tick + self.s.flush_seconds
         while not self._stopping(stop):
@@ -249,14 +249,25 @@ class Collector:
             if next_tick < time.monotonic():  # fell behind (long flush): don't burst
                 next_tick = time.monotonic() + self.s.poll_seconds
             self._wait_until(next_tick, stop)
-        ok = self.do_flush(force=True)
+        self._touch_heartbeat()  # the watchdog stays armed through the final flush
+        ok = False
+        for attempt in range(3):
+            if attempt:
+                time.sleep(self.final_retry_delay * 2 ** (attempt - 1))
+            ok = self.do_flush(force=True)
+            if ok:
+                break
+        self._done.set()
         sf.unlink(missing_ok=True)
         self.fetcher.close()
-        log.info("stopped, final flush %s", "ok" if ok else "FAILED (buffer lost)")
+        if ok:
+            log.info("stopped, final flush ok")
+        else:
+            log.error("final flush FAILED 3 times: %d buffered trip-stops lost", self.buf.keys)
         return 0 if ok else 1
 
-    def _watchdog(self, stop: threading.Event) -> None:
-        while not stop.wait(self.watchdog_interval):
+    def _watchdog(self) -> None:
+        while not self._done.wait(self.watchdog_interval):
             age = time.monotonic() - self._beat
             if age <= self.s.watchdog_secs:
                 continue

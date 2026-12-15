@@ -25,7 +25,7 @@ def _collect(args: argparse.Namespace) -> int:
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda *_: stop.set())
     fetcher = Fetcher(s.feed_url, s.user_agent, s.http_timeout_seconds)
-    return Collector(s, fetcher, buffer_cap=args.buffer_cap).run_forever(stop)
+    return Collector(s, fetcher).run_forever(stop)
 
 
 def _report(args: argparse.Namespace) -> int:
@@ -36,7 +36,6 @@ def _report(args: argparse.Namespace) -> int:
 
 def register(subparsers) -> None:
     p = subparsers.add_parser("collect", help="run the realtime collector until stopped")
-    p.add_argument("--buffer-cap", type=int, default=400_000, help="max buffered trip-stops")
     p.add_argument("-v", "--verbose", action="store_true")
     p.set_defaults(func=_collect)
     p = subparsers.add_parser("report", help="print collector data-quality numbers")

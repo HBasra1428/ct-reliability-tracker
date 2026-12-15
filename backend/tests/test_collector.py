@@ -371,3 +371,42 @@ def test_ping_failure_is_ignored(tmp_path):
     )
     c.fetch_rows.append(object())
     assert c.do_flush()
+
+
+def test_garbage_times_and_nul_bytes_rejected():
+    m = snapshot(
+        1000000,
+        entity(
+            "T",
+            "20261214",
+            [
+                stu(1, dep=1000000 + 13 * 3600),  # > 12 h from the header
+                stu(2, dep=1000000 - 13 * 3600),
+                stu(3, dep=1000000 + 3600),  # fine
+                stu(4, dep=1000100, stop_id="a\x00b"),
+            ],
+        ),
+        entity("T\x00X", "20261214", [stu(1, dep=1000100)]),
+    )
+    ex = extract(m)
+    assert dict(ex.rejects) == {"bad_time": 2, "bad_id": 2}
+    assert list(ex.stops[(D, "T")]) == [3]
+
+
+def test_final_flush_retries_then_gives_up(tmp_path, caplog):
+    rec = Recorder(fail=2)
+    msg = snapshot(1000, entity("T", "20261214", [stu(1, dep=1100)]))
+    c = Collector(settings(tmp_path), FakeFetcher([msg]), rec, clock=lambda: 1001)
+    c.final_retry_delay = 0.01
+    c.poll_once()
+    stop = threading.Event()
+    stop.set()
+    assert c.run_forever(stop) == 0 and rec.calls[-1][0] == 1  # 3rd attempt succeeded
+
+    rec = Recorder(fail=9)
+    c = Collector(settings(tmp_path), FakeFetcher([msg]), rec, clock=lambda: 1001)
+    c.final_retry_delay = 0.01
+    c.poll_once()
+    with caplog.at_level(logging.ERROR):
+        assert c.run_forever(stop) == 1
+    assert any("1 buffered trip-stops lost" in r.message for r in caplog.records)

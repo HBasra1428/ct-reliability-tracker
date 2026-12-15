@@ -47,6 +47,8 @@ select s.service_date, r.trip_idx, s.stop_sequence, s.pred, s.fsched, s.seen, s.
        case when r.trip_idx is null then 'unknown_trip'
             when s.stop_sequence not between 0 and 32767 or p.pos is null
                  then 'unknown_stop_sequence'
+            when abs(s.pred - (a.anchor + ts.arrival_secs[p.pos])) > 172800
+                 then 'bad_time'
             when s.mod_stop_id is not null and s.mod_stop_id is distinct from st.stop_id
                  then 'modified_stop_mismatch'
        end as reason
@@ -162,11 +164,6 @@ def flush(conn, buf, fetch_rows, tz: str, metrics: dict, polls: int) -> FlushSta
                 "select reason, count(*) from obs_res where reason is not null group by 1"
             ).fetchall()
         )
-        unknown_trips = cur.execute(
-            "select count(*) from (select distinct service_date, trip_id from obs_stage) d "
-            "where not exists (select 1 from trip_res r where r.service_date = d.service_date "
-            "and r.trip_id = d.trip_id)"
-        ).fetchone()[0]
         mismatch = cur.execute(
             "select count(*) from obs_res where reason is null and fsched is not null "
             "and fsched <> sched_epoch"
@@ -180,7 +177,6 @@ def flush(conn, buf, fetch_rows, tz: str, metrics: dict, polls: int) -> FlushSta
         st.detail = {
             **metrics,
             "flush_rejects": sql_rejects,  # distinct trip-stops, resolved in SQL
-            "unknown_trips": unknown_trips,
             "unknown_cancel_trips": cancel_unknown,
             "sched_time_mismatch": mismatch,  # our scheduled time != the feed's scheduled_time
             "dropped_by_cap": buf.dropped,

@@ -66,7 +66,6 @@ def test_exact_delays_after_midnight_skipped_and_rejects(db, trip):
             "20261214",
             [
                 stu(1, dep=a + 3600 + 125, sched=a + 3600),  # +125 s
-                stu(3, dep=a + 88800 - 40),  # after-midnight stop (24:40), early by 40 s
                 stu(7, skipped=True),
                 stu(2, dep=a + 5000),  # not in the trip
             ],
@@ -74,6 +73,9 @@ def test_exact_delays_after_midnight_skipped_and_rejects(db, trip):
         entity("NOPE", "20261214", [stu(1, dep=a + 100)]),
         entity("T1", "20261214", [stu(1, dep=a + 1)], rel=1),  # ADDED: not stored
     )
+    feed(
+        buf, a + 88000, entity("T1", "20261214", [stu(3, dep=a + 88800 - 40)])
+    )  # 24:40 stop, 40 s early
     st = do_flush(db, buf)
     o = obs(db)
     assert o[(D, 1)] == (125, 0, 1, 3000 - 0)  # last_seen_secs = header - anchor
@@ -82,7 +84,6 @@ def test_exact_delays_after_midnight_skipped_and_rejects(db, trip):
     assert len(o) == 3
     assert st.upserted == 3 and st.unmatched == 2
     assert st.detail["flush_rejects"] == {"unknown_trip": 1, "unknown_stop_sequence": 1}
-    assert st.detail["unknown_trips"] == 1
     assert st.detail["sched_time_mismatch"] == 0  # feed's scheduled_time agrees with ours
 
 
@@ -107,11 +108,11 @@ def test_modified_trip_stop_mismatch_rejected(db, trip):
     buf = Buffer()
     feed(
         buf,
-        a + 100,
+        a + 50000,
         entity(
             "T1",
             "20261214",
-            [stu(1, dep=a + 3700, stop_id="a"), stu(3, dep=a + 90000, stop_id="WRONG")],
+            [stu(1, dep=a + 50100, stop_id="a"), stu(3, dep=a + 90000, stop_id="WRONG")],
             modified=True,
         ),
     )
@@ -154,11 +155,9 @@ def pb_canceled():
 def test_sql_scheduled_time_equals_python_timeutil(db, trip, tz, d):
     """delay = pred - (anchor + secs) in SQL must equal the same sum via ctrt.timeutil."""
     buf = Buffer()
-    ents = []
     for secs, seq in ((3600, 1), (88800, 3), (90600, 7)):  # includes times past 24:00
         pred = int(timeutil.scheduled_ts(d, secs, tz).timestamp()) + 77
-        ents.append(stu(seq, dep=pred))
-    feed(buf, anchor(d, tz), entity("T1", d.strftime("%Y%m%d"), ents))
+        feed(buf, pred, entity("T1", d.strftime("%Y%m%d"), [stu(seq, dep=pred)]))
     do_flush(db, buf, tz=tz)
     assert [v[0] for v in obs(db).values()] == [77, 77, 77]
     # and the view's anchor (hardcoded Edmonton) agrees for Edmonton rows
@@ -278,3 +277,14 @@ def test_real_fixtures_end_to_end_and_report(db, tmp_path, monkeypatch, capsys):
     assert report.run(D) == 0
     out = capsys.readouterr().out
     assert f"observations      {st.upserted}" in out and "n_updates = 1" in out
+
+
+def test_absurd_delay_row_is_rejected_not_fatal(db, trip):
+    """A time that slips past extract (e.g. a schedule far off) must not abort the flush."""
+    a = anchor()
+    buf = Buffer()
+    feed(buf, a + 100, entity("T1", "20261214", [stu(1, dep=a + 3700), stu(3, dep=a + 88800)]))
+    buf.stops[(D, "T1")][3] = (a + 10**10, None, None, a + 100, 1)  # would overflow ::int
+    st = do_flush(db, buf)
+    assert list(obs(db)) == [(D, 1)]
+    assert st.detail["flush_rejects"] == {"bad_time": 1}

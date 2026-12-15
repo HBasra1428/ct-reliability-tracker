@@ -16,6 +16,7 @@ TRIP_CANCELED = pb.TripDescriptor.CANCELED
 TRIP_ADDED = pb.TripDescriptor.ADDED
 STOP_SKIPPED = pb.TripUpdate.StopTimeUpdate.SKIPPED
 STOP_NO_DATA = pb.TripUpdate.StopTimeUpdate.NO_DATA
+MAX_TIME_SKEW = 12 * 3600  # measured feed range is -6.9 h .. +9.4 h around the header
 
 
 @dataclass
@@ -39,6 +40,8 @@ def _identity(trip) -> tuple[str, str, bool] | str:
         tid, sd, plain = m.affected_trip_id, m.start_date, False
     else:
         return "no_trip_id"
+    if "\x00" in tid or "\x00" in sd:
+        return "bad_id"  # NUL breaks COPY
     return (tid, sd, plain) if sd else "no_start_date"
 
 
@@ -88,6 +91,11 @@ def extract(msg) -> Extracted:
             if not plain and seq in seqs and seqs[seq][2] is None:
                 continue
             pred = ev.time if ev else None
+            if (
+                pred is not None and abs(pred - header_ts) > MAX_TIME_SKEW
+            ) or "\x00" in stu.stop_id:
+                out.rejects["bad_time" if "\x00" not in stu.stop_id else "bad_id"] += 1
+                continue
             if pred is not None and pred < header_ts:
                 out.before_header += 1
             seqs[seq] = (
