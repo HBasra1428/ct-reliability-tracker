@@ -1,0 +1,44 @@
+name: nightly-rollup # publish.yml triggers on this exact name
+
+on:
+  schedule:
+    - cron: "40 10 * * *" # 04:40 Edmonton (UTC-6): after the service day's after-midnight trips end
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "Backfill start service date (YYYY-MM-DD); needs `to`"
+        required: false
+      to:
+        description: "Backfill end service date (YYYY-MM-DD); needs `from`"
+        required: false
+
+concurrency: rollup
+
+jobs:
+  rollup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --no-dev
+      # Repo secret DATABASE_URL (Neon production, direct connection) is set per step, never echoed.
+      - run: uv run ctrt migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Scheduled runs re-roll the last 3 service dates ending yesterday; inputs backfill a range.
+      - run: uv run ctrt rollup ${FROM:+--from "$FROM"} ${TO:+--to "$TO"}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+      - run: uv run ctrt prune
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RETENTION_DAYS: "10"
