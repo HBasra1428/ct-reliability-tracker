@@ -28,6 +28,10 @@ def sched(db):
         )
     for s in "abc":
         db.execute("insert into stop (version_id, stop_id, name) values (%s, %s, %s)", (vid, s, s))
+    # one ok poll on every date used here: a date nobody polled gets no rollup rows
+    for i in range(-25, 4):
+        at = timeutil.service_day_anchor(D + timedelta(days=i), TZ) + timedelta(hours=5)
+        db.execute("insert into fetch_log (fetched_at, ok) values (%s, true)", (at,))
     return vid
 
 
@@ -175,6 +179,7 @@ def test_idempotent_and_picks_up_late_rows(db, sched):
 def test_coverage_band_and_daily(db, sched):
     seed_route_a(db, sched)
     anchor = timeutil.service_day_anchor(D, TZ)
+    db.execute("delete from fetch_log")
     # ok polls every minute from 04:00 to 15:59; nothing else (a failed poll must not count)
     db.execute(
         "insert into fetch_log (fetched_at, ok) select %s + make_interval(mins => m) "
@@ -256,3 +261,19 @@ def test_hist_edges_and_empty():
     assert hist.bin_index(-601) == 0 and hist.bin_index(1799) == 40 and hist.bin_index(1800) == 41
     with pytest.raises(ValueError):
         hist.merge([[1, 2]])
+
+
+def test_zero_poll_date_gets_no_rollup_rows_and_old_ones_are_removed(db, sched):
+    seed_route_a(db, sched)
+    db.execute("delete from fetch_log")
+    db.execute(
+        "insert into route_daily_rollup (service_date, route_key, time_band, n, n_on_time, "
+        "n_early, n_late, n_skipped, n_low_conf, delay_hist, trips_scheduled, trips_observed, "
+        "trips_cancelled, coverage) values (%s, 'A', 1, 0, 0, 0, 0, 0, 0, %s, 4, 0, 0, 0)",
+        (D, [0] * 42),
+    )
+    rollup_dates(db, [D])  # no fetch_log rows: nothing polled that day
+    assert rollup_rows(db) == []
+    assert db.execute(
+        "select coverage, ok_polls from daily_coverage where service_date = %s", (D,)
+    ).fetchone() == (0, 0)

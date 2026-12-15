@@ -39,9 +39,14 @@ def rollup_dates(conn, dates: list[date], *, profile_end: date | None = None) ->
         with transaction(conn) as cur:
             cur.execute("delete from route_daily_rollup where service_date = %s", (d,))
             cur.execute("delete from daily_coverage where service_date = %s", (d,))
-            cur.execute(sql["route_daily"], {**p, "d": d})
-            n = cur.rowcount
             cur.execute(sql["daily_coverage"], {**p, "d": d})
+            # No ok poll all day (collector not running yet): every trip would read as missing.
+            n = 0
+            if cur.execute(
+                "select ok_polls from daily_coverage where service_date = %s", (d,)
+            ).fetchone()[0]:
+                cur.execute(sql["route_daily"], {**p, "d": d})
+                n = cur.rowcount
         log.info("rollup %s: %d route/band rows", d, n)
     if profile_end:
         end = profile_end
