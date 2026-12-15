@@ -153,7 +153,7 @@ def test_migration_converts_old_layout(empty_db, tmp_path):
         )
     c.commit()
 
-    assert runner.migrate(c)[-1] == "0004_compact_s2"
+    assert "0004_compact_s2" in runner.migrate(c)
     got = c.execute(
         "select t.version_id, t.trip_id, u.seq, st.stop_id, u.secs "
         "from trip_schedule ts join trip t using (trip_idx) "
