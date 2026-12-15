@@ -1,0 +1,218 @@
+{
+ "$defs": {
+  "Collector": {
+   "properties": {
+    "last_flush_at": {
+     "anyOf": [
+      {
+       "format": "date-time",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Last Flush At"
+    },
+    "last_feed_timestamp": {
+     "anyOf": [
+      {
+       "format": "date-time",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Last Feed Timestamp"
+    },
+    "flush_ok_24h_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Flush Ok 24H Pct"
+    }
+   },
+   "required": [
+    "last_flush_at",
+    "last_feed_timestamp",
+    "flush_ok_24h_pct"
+   ],
+   "title": "Collector",
+   "type": "object"
+  },
+  "ScheduleVersion": {
+   "properties": {
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "start_date": {
+     "format": "date",
+     "title": "Start Date",
+     "type": "string"
+    },
+    "end_date": {
+     "format": "date",
+     "title": "End Date",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "start_date",
+    "end_date"
+   ],
+   "title": "ScheduleVersion",
+   "type": "object"
+  },
+  "TimeBand": {
+   "properties": {
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "label": {
+     "title": "Label",
+     "type": "string"
+    },
+    "start": {
+     "title": "Start",
+     "type": "string"
+    },
+    "end": {
+     "title": "End",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "label",
+    "start",
+    "end"
+   ],
+   "title": "TimeBand",
+   "type": "object"
+  },
+  "Window": {
+   "properties": {
+    "min_secs": {
+     "title": "Min Secs",
+     "type": "integer"
+    },
+    "max_secs": {
+     "title": "Max Secs",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "min_secs",
+    "max_secs"
+   ],
+   "title": "Window",
+   "type": "object"
+  }
+ },
+ "properties": {
+  "generated_at": {
+   "format": "date-time",
+   "title": "Generated At",
+   "type": "string"
+  },
+  "data_start": {
+   "anyOf": [
+    {
+     "format": "date",
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Data Start"
+  },
+  "data_end": {
+   "anyOf": [
+    {
+     "format": "date",
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Data End"
+  },
+  "last_rollup_date": {
+   "anyOf": [
+    {
+     "format": "date",
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Last Rollup Date"
+  },
+  "on_time_window": {
+   "$ref": "#/$defs/Window"
+  },
+  "time_bands": {
+   "items": {
+    "$ref": "#/$defs/TimeBand"
+   },
+   "title": "Time Bands",
+   "type": "array"
+  },
+  "retention_days": {
+   "title": "Retention Days",
+   "type": "integer"
+  },
+  "timeline_days": {
+   "title": "Timeline Days",
+   "type": "integer"
+  },
+  "timeline_dates": {
+   "items": {
+    "format": "date",
+    "type": "string"
+   },
+   "title": "Timeline Dates",
+   "type": "array"
+  },
+  "schedule_version": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/ScheduleVersion"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "collector": {
+   "$ref": "#/$defs/Collector"
+  }
+ },
+ "required": [
+  "generated_at",
+  "data_start",
+  "data_end",
+  "last_rollup_date",
+  "on_time_window",
+  "time_bands",
+  "retention_days",
+  "timeline_days",
+  "timeline_dates",
+  "schedule_version",
+  "collector"
+ ],
+ "title": "Meta",
+ "type": "object"
+}

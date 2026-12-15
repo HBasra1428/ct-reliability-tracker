@@ -1,0 +1,58 @@
+{
+ "$defs": {
+  "CoverageDay": {
+   "properties": {
+    "service_date": {
+     "format": "date",
+     "title": "Service Date",
+     "type": "string"
+    },
+    "coverage": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Coverage"
+    },
+    "gap_minutes": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Gap Minutes"
+    },
+    "longest_gap_minutes": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Longest Gap Minutes"
+    }
+   },
+   "required": [
+    "service_date",
+    "coverage",
+    "gap_minutes",
+    "longest_gap_minutes"
+   ],
+   "title": "CoverageDay",
+   "type": "object"
+  }
+ },
+ "items": {
+  "$ref": "#/$defs/CoverageDay"
+ },
+ "type": "array"
+}

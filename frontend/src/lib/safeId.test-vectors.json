@@ -1,0 +1,12 @@
+[
+  {"id": "1", "safe": "1"},
+  {"id": "A-b_c.9", "safe": "A-b_c.9"},
+  {"id": "1/2", "safe": "1%2F2"},
+  {"id": "Route 5", "safe": "Route%205"},
+  {"id": "100%", "safe": "100%25"},
+  {"id": "a~b", "safe": "a%7Eb"},
+  {"id": "it's (x)*!", "safe": "it%27s%20%28x%29%2A%21"},
+  {"id": "Café", "safe": "Caf%C3%A9"},
+  {"id": "日本", "safe": "%E6%97%A5%E6%9C%AC"},
+  {"id": "", "safe": ""}
+]

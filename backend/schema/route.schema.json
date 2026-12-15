@@ -1,0 +1,668 @@
+{
+ "$defs": {
+  "BandStats": {
+   "properties": {
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "on_time_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "On Time Pct"
+    },
+    "early_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Early Pct"
+    },
+    "late_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Late Pct"
+    },
+    "p50_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P50 Delay Secs"
+    },
+    "p90_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P90 Delay Secs"
+    },
+    "trips_scheduled": {
+     "title": "Trips Scheduled",
+     "type": "integer"
+    },
+    "trips_observed": {
+     "title": "Trips Observed",
+     "type": "integer"
+    },
+    "trips_cancelled": {
+     "title": "Trips Cancelled",
+     "type": "integer"
+    },
+    "cancel_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Cancel Rate"
+    },
+    "missing_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Missing Rate"
+    },
+    "coverage": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Coverage"
+    },
+    "n_low_conf": {
+     "title": "N Low Conf",
+     "type": "integer"
+    },
+    "day_type": {
+     "title": "Day Type",
+     "type": "integer"
+    },
+    "time_band": {
+     "title": "Time Band",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "n",
+    "on_time_pct",
+    "early_pct",
+    "late_pct",
+    "p50_delay_secs",
+    "p90_delay_secs",
+    "trips_scheduled",
+    "trips_observed",
+    "trips_cancelled",
+    "cancel_rate",
+    "missing_rate",
+    "coverage",
+    "n_low_conf",
+    "day_type",
+    "time_band"
+   ],
+   "title": "BandStats",
+   "type": "object"
+  },
+  "DayStats": {
+   "properties": {
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "on_time_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "On Time Pct"
+    },
+    "early_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Early Pct"
+    },
+    "late_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Late Pct"
+    },
+    "p50_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P50 Delay Secs"
+    },
+    "p90_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P90 Delay Secs"
+    },
+    "trips_scheduled": {
+     "title": "Trips Scheduled",
+     "type": "integer"
+    },
+    "trips_observed": {
+     "title": "Trips Observed",
+     "type": "integer"
+    },
+    "trips_cancelled": {
+     "title": "Trips Cancelled",
+     "type": "integer"
+    },
+    "cancel_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Cancel Rate"
+    },
+    "missing_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Missing Rate"
+    },
+    "coverage": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Coverage"
+    },
+    "n_low_conf": {
+     "title": "N Low Conf",
+     "type": "integer"
+    },
+    "service_date": {
+     "format": "date",
+     "title": "Service Date",
+     "type": "string"
+    }
+   },
+   "required": [
+    "n",
+    "on_time_pct",
+    "early_pct",
+    "late_pct",
+    "p50_delay_secs",
+    "p90_delay_secs",
+    "trips_scheduled",
+    "trips_observed",
+    "trips_cancelled",
+    "cancel_rate",
+    "missing_rate",
+    "coverage",
+    "n_low_conf",
+    "service_date"
+   ],
+   "title": "DayStats",
+   "type": "object"
+  },
+  "DayTypeStats": {
+   "properties": {
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "on_time_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "On Time Pct"
+    },
+    "early_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Early Pct"
+    },
+    "late_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Late Pct"
+    },
+    "p50_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P50 Delay Secs"
+    },
+    "p90_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P90 Delay Secs"
+    },
+    "trips_scheduled": {
+     "title": "Trips Scheduled",
+     "type": "integer"
+    },
+    "trips_observed": {
+     "title": "Trips Observed",
+     "type": "integer"
+    },
+    "trips_cancelled": {
+     "title": "Trips Cancelled",
+     "type": "integer"
+    },
+    "cancel_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Cancel Rate"
+    },
+    "missing_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Missing Rate"
+    },
+    "coverage": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Coverage"
+    },
+    "n_low_conf": {
+     "title": "N Low Conf",
+     "type": "integer"
+    },
+    "day_type": {
+     "title": "Day Type",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "n",
+    "on_time_pct",
+    "early_pct",
+    "late_pct",
+    "p50_delay_secs",
+    "p90_delay_secs",
+    "trips_scheduled",
+    "trips_observed",
+    "trips_cancelled",
+    "cancel_rate",
+    "missing_rate",
+    "coverage",
+    "n_low_conf",
+    "day_type"
+   ],
+   "title": "DayTypeStats",
+   "type": "object"
+  },
+  "Route": {
+   "properties": {
+    "route_id": {
+     "title": "Route Id",
+     "type": "string"
+    },
+    "short_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Short Name"
+    },
+    "long_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Long Name"
+    },
+    "route_type": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Route Type"
+    },
+    "color": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Color"
+    }
+   },
+   "required": [
+    "route_id",
+    "short_name",
+    "long_name",
+    "route_type",
+    "color"
+   ],
+   "title": "Route",
+   "type": "object"
+  },
+  "Scorecard": {
+   "properties": {
+    "from": {
+     "format": "date",
+     "title": "From",
+     "type": "string"
+    },
+    "to": {
+     "format": "date",
+     "title": "To",
+     "type": "string"
+    },
+    "overall": {
+     "$ref": "#/$defs/Stats"
+    },
+    "by_day_type": {
+     "items": {
+      "$ref": "#/$defs/DayTypeStats"
+     },
+     "title": "By Day Type",
+     "type": "array"
+    },
+    "by_band": {
+     "items": {
+      "$ref": "#/$defs/BandStats"
+     },
+     "title": "By Band",
+     "type": "array"
+    }
+   },
+   "required": [
+    "from",
+    "to",
+    "overall",
+    "by_day_type",
+    "by_band"
+   ],
+   "title": "Scorecard",
+   "type": "object"
+  },
+  "Stats": {
+   "properties": {
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "on_time_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "On Time Pct"
+    },
+    "early_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Early Pct"
+    },
+    "late_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Late Pct"
+    },
+    "p50_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P50 Delay Secs"
+    },
+    "p90_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P90 Delay Secs"
+    },
+    "trips_scheduled": {
+     "title": "Trips Scheduled",
+     "type": "integer"
+    },
+    "trips_observed": {
+     "title": "Trips Observed",
+     "type": "integer"
+    },
+    "trips_cancelled": {
+     "title": "Trips Cancelled",
+     "type": "integer"
+    },
+    "cancel_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Cancel Rate"
+    },
+    "missing_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Missing Rate"
+    },
+    "coverage": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Coverage"
+    },
+    "n_low_conf": {
+     "title": "N Low Conf",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "n",
+    "on_time_pct",
+    "early_pct",
+    "late_pct",
+    "p50_delay_secs",
+    "p90_delay_secs",
+    "trips_scheduled",
+    "trips_observed",
+    "trips_cancelled",
+    "cancel_rate",
+    "missing_rate",
+    "coverage",
+    "n_low_conf"
+   ],
+   "title": "Stats",
+   "type": "object"
+  }
+ },
+ "properties": {
+  "route": {
+   "$ref": "#/$defs/Route"
+  },
+  "windows": {
+   "additionalProperties": {
+    "$ref": "#/$defs/Scorecard"
+   },
+   "title": "Windows",
+   "type": "object"
+  },
+  "daily": {
+   "items": {
+    "$ref": "#/$defs/DayStats"
+   },
+   "title": "Daily",
+   "type": "array"
+  }
+ },
+ "required": [
+  "route",
+  "windows",
+  "daily"
+ ],
+ "title": "RouteFile",
+ "type": "object"
+}

@@ -1,0 +1,202 @@
+{
+ "$defs": {
+  "Hour": {
+   "properties": {
+    "hour": {
+     "title": "Hour",
+     "type": "integer"
+    },
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "on_time_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "On Time Pct"
+    },
+    "p10": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P10"
+    },
+    "p25": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P25"
+    },
+    "p50": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P50"
+    },
+    "p75": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P75"
+    },
+    "p90": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P90"
+    }
+   },
+   "required": [
+    "hour",
+    "n",
+    "on_time_pct",
+    "p10",
+    "p25",
+    "p50",
+    "p75",
+    "p90"
+   ],
+   "title": "Hour",
+   "type": "object"
+  },
+  "Hours": {
+   "properties": {
+    "hours": {
+     "items": {
+      "$ref": "#/$defs/Hour"
+     },
+     "title": "Hours",
+     "type": "array"
+    }
+   },
+   "required": [
+    "hours"
+   ],
+   "title": "Hours",
+   "type": "object"
+  },
+  "StopRef": {
+   "properties": {
+    "stop_id": {
+     "title": "Stop Id",
+     "type": "string"
+    },
+    "stop_code": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Stop Code"
+    },
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "lat": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Lat"
+    },
+    "lon": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Lon"
+    }
+   },
+   "required": [
+    "stop_id",
+    "stop_code",
+    "name",
+    "lat",
+    "lon"
+   ],
+   "title": "StopRef",
+   "type": "object"
+  }
+ },
+ "properties": {
+  "stop": {
+   "$ref": "#/$defs/StopRef"
+  },
+  "window_start": {
+   "format": "date",
+   "title": "Window Start",
+   "type": "string"
+  },
+  "window_end": {
+   "format": "date",
+   "title": "Window End",
+   "type": "string"
+  },
+  "routes": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Routes",
+   "type": "array"
+  },
+  "weekday": {
+   "$ref": "#/$defs/Hours"
+  },
+  "weekend": {
+   "$ref": "#/$defs/Hours"
+  }
+ },
+ "required": [
+  "stop",
+  "window_start",
+  "window_end",
+  "routes",
+  "weekday",
+  "weekend"
+ ],
+ "title": "StopFile",
+ "type": "object"
+}

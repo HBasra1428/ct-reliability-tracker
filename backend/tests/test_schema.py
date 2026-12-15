@@ -15,6 +15,7 @@ PRIMARY_KEYS = {
     "fetch_log": ["fetched_at"],
     "flush_log": ["flushed_at"],
     "route_daily_rollup": ["service_date", "route_key", "time_band"],
+    "daily_coverage": ["service_date"],
     "stop_hour_profile": ["stop_id", "day_type", "hour"],
     "schema_migrations": ["version"],
 }
