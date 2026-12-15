@@ -14,7 +14,7 @@ Until W5 (rollup + prune) ships, raw rows only accumulate: watch the size query 
    connection string, plus `HEALTHCHECK_URL`. Type these yourself; never commit or paste them.
 3. **GitHub repo secret `DATABASE_URL`** (Settings → Secrets and variables → Actions → New repository
    secret): the same production direct string. Used by `freshness.yml` and `import-schedule.yml`.
-4. **Windows only:** the password of the service account (`install.ps1` prompts; stored nowhere),
+4. **Windows only:** run the installer with `-Account SYSTEM` (no password to manage),
    the shutdown script in `gpedit.msc`, and Windows Update restart hours (below).
 5. **Gate C checks:** reboot test, kill test, stop → alert email, `freshness.yml` green on a manual run
    (Actions → freshness → Run workflow), `import-schedule.yml` run twice (second run must skip).
@@ -39,8 +39,9 @@ Layout: `C:\ctrt\{app,data,logs,bin,python,uv-cache}`. `uv`, Python and the venv
 Prerequisites (run yourself if missing): `winget install Git.Git`, `winget install astral-sh.uv`.
 The installer clones from `origin/main`, so **W4 must be merged and pushed to `main` first**. Then, in an **Administrator** PowerShell, from a checkout of the repo:
 ```powershell
-powershell -ExecutionPolicy Bypass -File backend\deploy\windows\install.ps1
+powershell -ExecutionPolicy Bypass -File backend\deploy\windows\install.ps1 -Account SYSTEM
 ```
+**Use `-Account SYSTEM`.** On the real host (2026-12-15) a task running as the `ctrt-svc` standard user with a stored password never started: `Start-ScheduledTask` returned nothing, `LastRunTime` stayed at 1999-11-30 and `LastTaskResult` stayed `267011` (has not run). Switching the task to SYSTEM fixed it at once. The collector only makes outbound connections, so running it as SYSTEM is an accepted risk.
 Each step is printed and asks y/N: folders + clone + `uv sync`; service account (default new standard
 user `ctrt-svc`; or `-Account SYSTEM` for no password; or an existing username); ACLs and `.env`
 template; AC sleep/hibernate off; the `ctrt-collector` task. Then edit the `.env` and start:
@@ -48,8 +49,14 @@ template; AC sleep/hibernate off; the `ctrt-collector` task. Then edit the `.env
 notepad C:\ctrt\app\backend\.env
 Start-ScheduledTask ctrt-collector
 ```
-If registering the task fails with 0x80070569 (logon type not granted), give the account "Log on as a
-batch job" (`secpol.msc` → Local Policies → User Rights Assignment) or use `-Account SYSTEM`.
+Check it actually started: `Get-ScheduledTaskInfo ctrt-collector` should show a fresh `LastRunTime` and `LastTaskResult` `267009` (running). `267011` with a 1999 date means it never ran.
+
+Already installed with `ctrt-svc`? Switch the task in place (Administrator PowerShell):
+```powershell
+Set-ScheduledTask ctrt-collector -Principal (New-ScheduledTaskPrincipal -UserId SYSTEM -LogonType ServiceAccount -RunLevel Limited)
+Start-ScheduledTask ctrt-collector
+```
+To keep a standard user instead, give it "Log on as a batch job" (`secpol.msc` → Local Policies → User Rights Assignment) and re-enter its password; this is untested on the real host.
 
 ### Shutdown flush (so a reboot loses nothing)
 Windows sends no SIGTERM to a windowless process, so a reboot would lose up to 15 min of buffer. Add
