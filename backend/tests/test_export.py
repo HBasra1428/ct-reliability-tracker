@@ -10,8 +10,9 @@ import pytest
 from ctrt.config import Settings
 from ctrt.export import build, writer
 from ctrt.export.models import ADAPTERS, write_schemas
-from ctrt.export.stats import hist_percentile, stats
+from ctrt.export.stats import stats
 from ctrt.export.writer import BudgetError, safe_id
+from ctrt.rollup.hist import percentile
 
 ROOT = Path(__file__).resolve().parents[2]
 VECTORS = json.loads((ROOT / "frontend/src/lib/safeId.test-vectors.json").read_text("utf-8"))
@@ -41,8 +42,8 @@ def test_merged_percentiles_equal_hand_calculation():
 
 
 def test_percentile_overflow_bins_use_their_finite_edge():
-    assert hist_percentile(h(b0=5), 0.5) == -600
-    assert hist_percentile(h(b41=5), 0.5) == 1800
+    assert percentile(h(b0=5), 0.5) == -600
+    assert percentile(h(b41=5), 0.5) == 1800
 
 
 def test_rates_come_from_sums_and_coverage_is_trip_weighted():
@@ -91,8 +92,6 @@ D = date(2026, 12, 14)
 
 
 def seed(db):
-    db.execute("""create table if not exists daily_coverage (service_date date primary key,
-        coverage numeric(4,3), gap_minutes int, longest_gap_minutes int)""")
     vid = db.execute(
         "insert into schedule_version (feed_hash, source_url, start_date, end_date)"
         " values ('x', 'u', '2026-12-01', '2027-01-31') returning id"
@@ -147,7 +146,7 @@ def seed(db):
         "insert into stop_hour_profile values ('S1',0,8,'2026-11-17','2026-12-14',40,30,"
         "-60,0,30,90,200,'{1}')"
     )
-    db.execute("insert into daily_coverage values (%s, 0.987, 5, 3)", (D,))
+    db.execute("insert into daily_coverage values (%s, 0.987, 5, 3, 1418, 1440)", (D,))
     db.execute("insert into flush_log values (now(),1,1,1,1,0,0,5,true,null)")
 
 

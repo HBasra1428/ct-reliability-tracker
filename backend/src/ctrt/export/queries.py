@@ -43,9 +43,6 @@ def profile_rows(conn):
 
 
 def coverage_rows(conn):
-    # shortcut: daily_coverage comes from W5's migration 0005; tolerate its absence until merged.
-    if conn.execute("select to_regclass('daily_coverage')").fetchone()[0] is None:
-        return []
     return rows(
         conn,
         "select service_date, coverage, gap_minutes, longest_gap_minutes"
