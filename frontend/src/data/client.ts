@@ -1,5 +1,5 @@
 import type { CoverageDay, LeaderboardFile, LeaderboardIndexEntry, Meta, RouteFile, RouteSummary, StopFile, StopInfo, TripsFile } from './contract'
-import { safeId } from '../lib/safeId.local'
+import { safeId } from '../lib/safeId'
 
 export class NotFound extends Error {}
 
