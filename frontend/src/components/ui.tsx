@@ -61,7 +61,7 @@ export function Tiles({ tiles }: { tiles: Tile[] }) {
       {tiles.map((t) => (
         <div key={t.key} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
           <dt className="text-sm text-slate-600 dark:text-slate-400">{t.label}</dt>
-          <dd className={`text-2xl font-semibold tabular-nums ${t.empty ? 'text-slate-400' : ''}`}>{t.value}</dd>
+          <dd className={`text-2xl font-semibold tabular-nums ${t.empty ? 'text-slate-500 dark:text-slate-400' : ''}`}>{t.value}</dd>
           <dd className="mt-1 text-xs text-slate-600 dark:text-slate-400">{t.empty && t.value === 'n/a' ? 'No data for this period.' : t.help}</dd>
         </div>
       ))}
@@ -85,6 +85,9 @@ export function StatsNote({ s }: { s: Stats }) {
     </div>
   )
 }
+
+/** Leaderboard and trip files carry only the route key; label it from routes.json, falling back to the key. */
+export const routeFor = (key: string, routes?: Route[]): Route => routes?.find((r) => r.route_id === key) ?? { route_id: key, short_name: null, long_name: null, route_type: null, color: null }
 
 export const RouteLink = ({ route }: { route: Route }) => (
   <Link to={`/route/${encodeURIComponent(route.route_id)}`} className="inline-flex items-center gap-2">

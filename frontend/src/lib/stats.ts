@@ -14,4 +14,4 @@ export function statsToTiles(s: Stats): Tile[] {
     t('missing', 'Missing trips', fmtRate(s.missing_rate), 'Scheduled, never cancelled, but never seen in the feed. May be a collector gap or a feed problem.', s.missing_rate == null),
   ]
 }
-export const isLowCoverage = (s: Stats) => s.coverage < 0.95
+export const isLowCoverage = (s: Stats) => s.coverage != null && s.coverage < 95

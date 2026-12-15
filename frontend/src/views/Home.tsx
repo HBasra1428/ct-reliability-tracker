@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { getLeaderboard, getLeaderboardIndex, getMeta } from '../data/client'
+import { getLeaderboard, getLeaderboardIndex, getMeta, getRoutes } from '../data/client'
 import type { Meta } from '../data/contract'
 import { Search } from '../components/Search'
-import { RouteLink, Status, Toggle, Empty } from '../components/ui'
+import { RouteLink, Status, Toggle, Empty, routeFor } from '../components/ui'
 import { fmtDate, fmtDelay, fmtInt, fmtMonth, fmtPct, fmtRate, fmtDateTime } from '../lib/format'
 import { isLowCoverage } from '../lib/stats'
 
@@ -16,6 +16,7 @@ function Leaderboard() {
   const [month, setMonth] = useState<string>()
   const [side, setSide] = useState<'worst' | 'best'>('worst')
   const m = month ?? idx.data?.[0]?.month
+  const routes = useQuery({ queryKey: ['routes'], queryFn: getRoutes })
   const lb = useQuery({ queryKey: ['lb', m], queryFn: () => getLeaderboard(m!), enabled: !!m })
   return (
     <section className="space-y-3">
@@ -46,9 +47,9 @@ function Leaderboard() {
                       </tr></thead>
                       <tbody>
                         {l[side].map((r) => (
-                          <tr key={r.route.route_id} className="border-t border-slate-200 dark:border-slate-800">
+                          <tr key={r.route} className="border-t border-slate-200 dark:border-slate-800">
                             <td className="py-2 pr-2">{r.rank}</td>
-                            <td className="pr-2"><RouteLink route={r.route} />{isLowCoverage(r) && <span className="ml-2 rounded bg-amber-100 px-1 text-xs text-amber-900" title={`Collector coverage ${fmtRate(r.coverage)}`}>partial data</span>}</td>
+                            <td className="pr-2"><RouteLink route={routeFor(r.route, routes.data)} />{isLowCoverage(r) && <span className="ml-2 rounded bg-amber-100 px-1 text-xs text-amber-900" title={`Collector coverage ${fmtRate(r.coverage)}`}>partial data</span>}</td>
                             <td className="pr-2 text-right font-semibold">{fmtPct(r.on_time_pct)}</td>
                             <td className="pr-2 text-right">{fmtRate(r.cancel_rate)}</td>
                             <td className="pr-2 text-right">{fmtDelay(r.p90_delay_secs)}</td>
@@ -80,7 +81,9 @@ export function Home() {
         <h1 className="text-3xl font-bold">Is your bus always late, or just late today?</h1>
         <p className="text-slate-700 dark:text-slate-300">Edmonton Transit’s own app shows what’s happening now. This site archives the realtime feed so you can see how each route and stop actually performs over weeks.</p>
         {meta.data && (
-          <p className="text-sm text-slate-600 dark:text-slate-400">Data since {fmtDate(meta.data.data_start)} · last updated {fmtDateTime(meta.data.generated_at)}</p>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            {meta.data.data_start ? <>Data since {fmtDate(meta.data.data_start)} · </> : <>No data collected yet · </>}last updated {fmtDateTime(meta.data.generated_at)}
+          </p>
         )}
         {meta.error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load data status: {meta.error.message}</p>}
         {meta.data && isStale(meta.data) && (

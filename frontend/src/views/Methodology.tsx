@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { getMeta } from '../data/client'
-import { fmtDelay } from '../lib/format'
+import { fmtBandTime, fmtDelay } from '../lib/format'
 
 export default function Methodology() {
   const meta = useQuery({ queryKey: ['meta'], queryFn: getMeta }).data
@@ -15,7 +15,7 @@ export default function Methodology() {
       <p>An arrival counts as on time when it is between {w ? fmtDelay(w.min_secs) : '−1:00'} (early) and {w ? fmtDelay(w.max_secs) : '+5:00'} (late) of the schedule, in minutes:seconds. Earlier is <i>early</i>, later is <i>late</i>. Delays are shown as +3:20 (late) and −0:45 (early).</p>
       <h2>Time bands and service days</h2>
       <p>Arrivals are grouped by their scheduled time in Edmonton local time:</p>
-      <ul>{(meta?.time_bands ?? []).map((b) => <li key={b.id}>{b.label}: {b.start}–{b.end}</li>)}</ul>
+      <ul>{(meta?.time_bands ?? []).map((b) => <li key={b.id}>{b.label}: {fmtBandTime(b.start)}–{fmtBandTime(b.end)}</li>)}</ul>
       <p>A service day can run past midnight, so a 00:25 trip belongs to the previous day’s schedule. After-midnight hours are labelled “(after midnight)”. Weekday and weekend are split because service differs.</p>
       <h2>Cancellations and missing trips</h2>
       <p>A <b>cancelled</b> trip was scheduled and the feed explicitly marked it cancelled. A <b>missing</b> trip was scheduled but never appeared in the feed and was not cancelled: it could be a feed problem or a gap in our collection. Both rates are shown separately and are not counted as late.</p>

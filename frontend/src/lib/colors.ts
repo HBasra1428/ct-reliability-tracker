@@ -22,5 +22,5 @@ export function usePalette(): Palette {
 export function heat(pct: number): { bg: string; fg: string } {
   const t = Math.min(1, Math.max(0, (pct - 40) / 60))
   const mix = (a: number, b: number) => Math.round(a + (b - a) * t)
-  return { bg: `rgb(${mix(219, 23)} ${mix(234, 78)} ${mix(254, 168)})`, fg: t > 0.45 ? '#ffffff' : '#0f172a' }
+  return { bg: `rgb(${mix(219, 23)} ${mix(234, 78)} ${mix(254, 168)})`, fg: t > 0.75 ? '#ffffff' : '#0f172a' }
 }

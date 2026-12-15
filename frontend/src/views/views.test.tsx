@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import { App } from '../App'
 import { mockFetch, renderAt } from '../test-utils'
 import { Home, isStale } from './Home'
 import RouteView from './RouteView'
@@ -26,9 +27,35 @@ test('route scorecard renders tiles and low coverage note', async () => {
   expect(await screen.findByText('Cancelled trips')).toBeInTheDocument()
   expect(screen.getAllByText(/n = /).length).toBeGreaterThan(0)
 })
-test('route with no data shows explicit empty state', async () => {
+test('route listed in routes.json but without a file says no arrivals yet', async () => {
   renderAt('/route/930', '/route/:routeId', <RouteView />)
+  expect(await screen.findByText(/No arrivals observed yet for route 930/)).toBeInTheDocument()
+})
+test('n = 0 window shows the explicit empty state', async () => {
+  const f = JSON.parse(readFileSync('public/data/routes/008.json', 'utf8'))
+  const z = { ...f.windows['28d'].overall, n: 0, on_time_pct: null, p50_delay_secs: null, p90_delay_secs: null }
+  mockFetch({ 'routes/008.json': { body: { ...f, windows: { ...f.windows, '28d': { ...f.windows['28d'], overall: z } } } } })
+  renderAt('/route/008', '/route/:routeId', <RouteView />)
   expect(await screen.findByText(/not zero: unknown/)).toBeInTheDocument()
+})
+test('null meta dates show a no-data state; leaderboard route string resolves from routes.json', async () => {
+  const m = JSON.parse(readFileSync('public/data/meta.json', 'utf8'))
+  mockFetch({ 'meta.json': { body: { ...m, data_start: null, data_end: null, last_rollup_date: null, schedule_version: null } } })
+  renderAt('/', '/', <Home />)
+  expect(await screen.findByText(/No data collected yet/)).toBeInTheDocument()
+  expect((await screen.findAllByText(/Century Park – Clareview Express/)).length).toBeGreaterThan(0)
+})
+test('a 404 on meta.json shows an error, not a crash', async () => {
+  mockFetch({ 'meta.json': { status: 404 } })
+  renderAt('/', '/', <Home />)
+  expect(await screen.findByText(/Couldn’t load data status/)).toBeInTheDocument()
+})
+test('error boundary catches a malformed file', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  mockFetch({ 'routes/008.json': { body: { route: { route_id: '008' }, windows: {}, daily: [] } } })
+  render(<App />)
+  window.location.hash = '#/route/008'
+  expect(await screen.findByText(/Something went wrong/)).toBeInTheDocument()
 })
 test('unknown route says so', async () => {
   renderAt('/route/NOPE', '/route/:routeId', <RouteView />)

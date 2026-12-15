@@ -28,7 +28,7 @@ export function ChartCard({ title, caption, label, options, table }: { title: st
   return (
     <section className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-semibold">{title}</h3>
+        <h2 className="font-semibold">{title}</h2>
         <button onClick={() => setAsTable(!asTable)} aria-pressed={asTable} className="rounded border border-slate-300 px-2 py-0.5 text-xs dark:border-slate-700">
           {asTable ? 'View as chart' : 'View as table'}
         </button>

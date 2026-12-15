@@ -15,7 +15,10 @@ const axisLabel = (h: number) => (h >= 24 ? `${h - 24}*` : String(h))
 
 function Charts({ file, day, win }: { file: StopFile; day: 'weekday' | 'weekend'; win: { min: number; max: number } }) {
   const p = usePalette()
-  const hours: HourStats[] = file[day].hours
+  // Full hour range: hours the export omitted are filled as "not enough data", never dropped or zero.
+  const given = file[day].hours
+  const lo = Math.min(...given.map((h) => h.hour)), hi = Math.max(...given.map((h) => h.hour))
+  const hours: HourStats[] = Array.from({ length: hi - lo + 1 }, (_, i) => given.find((h) => h.hour === lo + i) ?? { hour: lo + i, n: 0, on_time_pct: null, p10: null, p25: null, p50: null, p75: null, p90: null })
   const withData = hours.filter((h) => h.n > 0 && h.p50 != null)
   const domain = hours.map((h) => axisLabel(h.hour))
   const rows = withData.map((h) => ({ ...h, label: axisLabel(h.hour), p10m: min(h.p10), p25m: min(h.p25), p50m: min(h.p50), p75m: min(h.p75), p90m: min(h.p90) }))

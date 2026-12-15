@@ -8,7 +8,7 @@ const mins = (s: number) => {
 const late = (s: number) => (Math.abs(s) < 30 ? 'on time' : s > 0 ? `${mins(s)} late` : `${mins(s)} early`)
 
 /** One-sentence story of a trip: left X, biggest swing between stops, arrived Y. */
-export function tripStory(points: StopPoint[], name: (stopId: string) => string): string {
+export function tripStory(points: StopPoint[], name: (stopId: string | null) => string): string {
   const seen = points.filter((p) => p.delay != null)
   if (seen.length < 2) return 'Not enough observed stops to tell this trip’s story.'
   const first = seen[0], last = seen[seen.length - 1]

@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import * as Plot from '@observablehq/plot'
-import { getMeta, getRoute, getTrips } from '../data/client'
+import { getMeta, getRoute, getRoutes, getTrips } from '../data/client'
 import type { Meta, RouteFile, Stats, WindowKey } from '../data/contract'
 import { ChartCard } from '../components/PlotFigure'
 import { Empty, RouteBadge, Status, StatsNote, Tiles, Toggle } from '../components/ui'
 import { usePalette, heat } from '../lib/colors'
-import { fmtClock, fmtDate, fmtDelay, fmtPct, fmtRate } from '../lib/format'
+import { fmtBandTime, fmtClock, fmtDate, fmtDelay, fmtPct, fmtRate } from '../lib/format'
 import { statsToTiles } from '../lib/stats'
 
 const WINDOWS = [{ v: '7d' as const, label: '7 days' }, { v: '28d' as const, label: '28 days' }, { v: '90d' as const, label: '90 days' }]
@@ -17,14 +17,14 @@ function HeatGrid({ file, win, meta }: { file: RouteFile; win: WindowKey; meta: 
   const cell = (dt: number, b: number) => sc.by_band.find((x) => x.day_type === dt && x.time_band === b)
   return (
     <section className="space-y-2">
-      <h3 className="font-semibold">On-time % by time of day</h3>
+      <h2 className="font-semibold">On-time % by time of day</h2>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[22rem] border-separate border-spacing-1 text-center text-sm tabular-nums">
           <thead><tr><th /><th scope="col" className="font-medium">Weekday</th><th scope="col" className="font-medium">Weekend</th></tr></thead>
           <tbody>
             {meta.time_bands.map((b) => (
               <tr key={b.id}>
-                <th scope="row" className="pr-2 text-left font-medium">{b.label}<span className="block text-xs font-normal text-slate-600 dark:text-slate-400">{b.start}–{b.end}</span></th>
+                <th scope="row" className="pr-2 text-left font-medium">{b.label}<span className="block text-xs font-normal text-slate-600 dark:text-slate-400">{fmtBandTime(b.start)}–{fmtBandTime(b.end)}</span></th>
                 {[0, 1].map((dt) => {
                   const c = cell(dt, b.id)
                   if (!c || c.n === 0 || c.on_time_pct == null) return <td key={dt} className="hatch rounded p-2 text-xs text-slate-600 dark:text-slate-400">no data</td>
@@ -44,7 +44,7 @@ function HeatGrid({ file, win, meta }: { file: RouteFile; win: WindowKey; meta: 
 function DailyCharts({ file, win }: { file: RouteFile; win: WindowKey }) {
   const p = usePalette()
   const sc = file.windows[win]
-  const days = useMemo(() => file.daily.filter((d) => d.service_date >= sc.from && d.service_date <= sc.to).map((d) => ({ ...d, date: new Date(d.service_date + 'T00:00:00Z'), low: d.coverage < 0.95, cancel_pct: d.cancel_rate == null ? null : d.cancel_rate * 100 })), [file, sc])
+  const days = useMemo(() => file.daily.filter((d) => d.service_date >= sc.from && d.service_date <= sc.to).map((d) => ({ ...d, date: new Date(d.service_date + 'T00:00:00Z'), low: d.coverage != null && d.coverage < 95, cancel_pct: d.cancel_rate })), [file, sc])
   const lowDays = days.filter((d) => d.low)
   const base = { x: { type: 'utc' as const, label: null }, marginLeft: 44, height: 220 }
   const onTime = useMemo<Plot.PlotOptions>(() => ({
@@ -77,8 +77,8 @@ function TripList({ routeId, meta }: { routeId: string; meta: Meta }) {
   const q = useQuery({ queryKey: ['trips', date, routeId], queryFn: () => getTrips(date, routeId), enabled: !!date })
   return (
     <section className="space-y-2">
-      <h3 className="font-semibold">Trips on a single day</h3>
-      <p className="text-sm text-slate-600 dark:text-slate-400">Per-trip detail is kept for the last {meta.timeline_days} days; route statistics above go back to {fmtDate(meta.data_start)}.</p>
+      <h2 className="font-semibold">Trips on a single day</h2>
+      <p className="text-sm text-slate-600 dark:text-slate-400">Per-trip detail is kept for the last {meta.timeline_days} days; {meta.data_start && <>route statistics above go back to {fmtDate(meta.data_start)}.</>}</p>
       {dates.length === 0 ? <Empty>No per-trip timelines are published yet.</Empty> : (
         <>
           <label className="text-sm">Date{' '}
@@ -89,7 +89,7 @@ function TripList({ routeId, meta }: { routeId: string; meta: Meta }) {
           <Status q={q} h="h-24" notFound={`No trip data for this route on ${fmtDate(date)}. The route may not have run, or the collector was down.`}>
             {(f) => f.trips.length === 0 ? <Empty>No trips were recorded for this route on {fmtDate(date)}.</Empty> : (
               <ul className="grid gap-1 text-sm sm:grid-cols-2">
-                {[...f.trips].sort((a, b) => a.first_scheduled_secs - b.first_scheduled_secs).map((t) => (
+                {[...f.trips].sort((a, b) => (a.first_scheduled_secs ?? Infinity) - (b.first_scheduled_secs ?? Infinity)).map((t) => (
                   <li key={t.trip_id}>
                     <Link to={`/trip/${date}/${encodeURIComponent(routeId)}/${encodeURIComponent(t.trip_id)}`} className="flex justify-between gap-2 rounded border border-slate-200 px-2 py-1.5 dark:border-slate-800">
                       <span>{fmtClock(t.first_scheduled_secs)} → {t.headsign ?? 'unknown'}</span>
@@ -137,12 +137,18 @@ function Scorecard({ file, meta }: { file: RouteFile; meta: Meta }) {
   )
 }
 
+/** A route in routes.json without a route file simply has no observations yet (last28 is null). */
+function RouteMissing({ id }: { id: string }) {
+  const known = useQuery({ queryKey: ['routes'], queryFn: getRoutes }).data?.some((r) => r.route_id === id)
+  return known ? <>No arrivals observed yet for route {id}.</> : <>No route “{id}” in the data. <Link to="/">Search for a route</Link>.</>
+}
+
 export default function RouteView() {
   const { routeId = '' } = useParams()
   const file = useQuery({ queryKey: ['route', routeId], queryFn: () => getRoute(routeId) })
   const meta = useQuery({ queryKey: ['meta'], queryFn: getMeta })
   return (
-    <Status q={file} h="h-96" notFound={<>No route “{routeId}” in the data. <Link to="/">Search for a route</Link>.</>}>
+    <Status q={file} h="h-96" notFound={<RouteMissing id={routeId} />}>
       {(f) => <Status q={meta}>{(m) => <Scorecard key={routeId} file={f} meta={m} />}</Status>}
     </Status>
   )

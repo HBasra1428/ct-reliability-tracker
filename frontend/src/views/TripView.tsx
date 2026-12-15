@@ -2,9 +2,9 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import * as Plot from '@observablehq/plot'
-import { getMeta, getStopIndex, getTrips } from '../data/client'
+import { getMeta, getRoutes, getStopIndex, getTrips } from '../data/client'
 import { ChartCard } from '../components/PlotFigure'
-import { Empty, Status } from '../components/ui'
+import { Empty, Status, routeFor } from '../components/ui'
 import { usePalette } from '../lib/colors'
 import { unpack } from '../lib/columnar'
 import { fmtClock, fmtDate, fmtDelay } from '../lib/format'
@@ -16,10 +16,11 @@ export default function TripView() {
   const trips = useQuery({ queryKey: ['trips', serviceDate, routeId], queryFn: () => getTrips(serviceDate, routeId) })
   const stops = useQuery({ queryKey: ['stopIndex'], queryFn: getStopIndex })
   const meta = useQuery({ queryKey: ['meta'], queryFn: getMeta })
+  const routes = useQuery({ queryKey: ['routes'], queryFn: getRoutes })
   const names = useMemo(() => new Map((stops.data ?? []).map((s) => [s.stop_id, s.name])), [stops.data])
-  const name = (id: string) => names.get(id) ?? `stop ${id}`
+  const name = (id: string | null) => (id ? names.get(id) ?? `stop ${id}` : 'an unknown stop')
   const trip = trips.data?.trips.find((t) => t.trip_id === tripId)
-  const pts = useMemo(() => (trip ? unpack(trip.stops).map((s, i) => ({ ...s, i: i + 1, name: names.get(s.stopId) ?? `stop ${s.stopId}`, mins: s.delay == null ? null : s.delay / 60 })) : []), [trip, names])
+  const pts = useMemo(() => (trip ? unpack(trip.stops).map((s, i) => ({ ...s, i: i + 1, name: name(s.stopId), mins: s.delay == null ? null : s.delay / 60 })) : []), [trip, names]) // eslint-disable-line react-hooks/exhaustive-deps
   const win = meta.data?.on_time_window
   const options = useMemo<Plot.PlotOptions>(() => ({
     x: { label: 'Stop order →', tickFormat: 'd', ticks: Math.min(pts.length, 12) }, y: { label: 'Delay (min)', grid: true }, marginLeft: 44, height: 300,
@@ -32,11 +33,11 @@ export default function TripView() {
     ],
   }), [pts, p, win])
   return (
-    <Status q={trips} h="h-96" notFound={<>No per-trip data for this route on {fmtDate(serviceDate)}. <Status q={meta}>{(m) => <>Trip detail is kept for the last {m.timeline_days} days; route statistics go back to {fmtDate(m.data_start)}.</>}</Status> <Link to={`/route/${encodeURIComponent(routeId)}`}>Back to the route</Link>.</>}>
+    <Status q={trips} h="h-96" notFound={<>No per-trip data for this route on {fmtDate(serviceDate)}. <Status q={meta}>{(m) => <>Trip detail is kept for the last {m.timeline_days} days.{m.data_start && <> Route statistics go back to {fmtDate(m.data_start)}.</>}</>}</Status> <Link to={`/route/${encodeURIComponent(routeId)}`}>Back to the route</Link>.</>}>
       {(f) => !trip ? <Empty>Trip {tripId} isn’t in this day’s file. <Link to={`/route/${encodeURIComponent(routeId)}`}>Back to the route</Link>.</Empty> : (
         <>
           <header className="space-y-1">
-            <p className="text-sm"><Link to={`/route/${encodeURIComponent(routeId)}`}>← Route {f.route.short_name ?? f.route.route_id}</Link></p>
+            <p className="text-sm"><Link to={`/route/${encodeURIComponent(routeId)}`}>← Route {routeFor(f.route, routes.data).short_name ?? f.route}</Link></p>
             <h1 className="text-2xl font-bold">{fmtClock(trip.first_scheduled_secs)} to {trip.headsign ?? 'unknown destination'}</h1>
             <p className="text-sm text-slate-600 dark:text-slate-400">{fmtDate(f.service_date)} · trip {trip.trip_id}</p>
           </header>

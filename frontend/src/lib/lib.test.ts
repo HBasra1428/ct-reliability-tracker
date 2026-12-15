@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { fmtClock, fmtDelay, fmtHour, fmtPct } from './format'
-import { statsToTiles } from './stats'
+import { fmtBandTime, fmtClock, fmtDate, fmtDateTime, fmtDelay, fmtHour, fmtPct, fmtRate } from './format'
+import { isLowCoverage, statsToTiles } from './stats'
 import { unpack } from './columnar'
 import { tripStory } from './story'
-import type { RouteFile, TripsFile } from '../data/contract'
+import type { RouteFile, Stats, TripsFile } from '../data/contract'
 
 const fx = <T,>(p: string) => JSON.parse(readFileSync(`public/data/${p}`, 'utf8')) as T
 
@@ -21,8 +21,7 @@ test('after-midnight hours and clock', () => {
   expect(fmtPct(null)).toBe('n/a')
 })
 test('n = 0 stats give n/a tiles, never 0', () => {
-  const s = fx<RouteFile>('routes/930.json').windows['28d'].overall
-  expect(s.on_time_pct).toBeNull()
+  const s: Stats = { n: 0, on_time_pct: null, early_pct: null, late_pct: null, p50_delay_secs: null, p90_delay_secs: null, trips_scheduled: 0, trips_observed: 0, trips_cancelled: 0, cancel_rate: null, missing_rate: null, coverage: null, n_low_conf: 0 }
   const tiles = statsToTiles(s)
   expect(tiles.every((t) => t.value === 'n/a')).toBe(true)
   expect(tiles.find((t) => t.key === 'on_time')!.value).toBe('n/a')
@@ -39,10 +38,27 @@ test('columnar unpack and story', () => {
   const pts = unpack(t.stops)
   expect(pts).toHaveLength(t.stops.seq.length)
   expect(pts.some((p) => p.skipped && p.delay === null)).toBe(true)
-  expect(tripStory(pts, (id) => id)).toMatch(/^Left .*arrived .*\.$/)
-  expect(tripStory([], (id) => id)).toMatch(/Not enough/)
+  expect(tripStory(pts, (id) => id ?? '?')).toMatch(/^Left .*arrived .*\.$/)
+  expect(tripStory([], (id) => id ?? '?')).toMatch(/Not enough/)
 })
 test('story names the biggest loss', () => {
   const mk = (stopId: string, delay: number) => ({ seq: 1, stopId, schedSecs: 0, delay, nUpdates: 1, skipped: false, lowConf: false })
-  expect(tripStory([mk('A', 120), mk('B', 130), mk('C', 490), mk('D', 420)], (i) => i)).toBe('Left 2 min late, lost 6 min between B and C, arrived 7 min late (+7:00).')
+  expect(tripStory([mk('A', 120), mk('B', 130), mk('C', 490), mk('D', 420)], (i) => i ?? '?')).toBe('Left 2 min late, lost 6 min between B and C, arrived 7 min late (+7:00).')
+})
+
+test('null-safe formatters', () => {
+  expect(fmtDate(null)).toBe('n/a')
+  expect(fmtDateTime(null)).toBe('n/a')
+  expect(fmtClock(null)).toBe('n/a')
+})
+test('rates are already 0–100; band end past 24h', () => {
+  expect(fmtRate(8.7)).toBe('8.7%')
+  expect(fmtBandTime('28:00')).toBe('04:00 (next day)')
+  expect(fmtBandTime('07:00')).toBe('07:00')
+})
+test('low coverage is < 95 and unknown coverage is not flagged', () => {
+  const base = fx<RouteFile>('routes/500X.json').windows['28d'].overall
+  expect(isLowCoverage({ ...base, coverage: 62 })).toBe(true)
+  expect(isLowCoverage({ ...base, coverage: 98.5 })).toBe(false)
+  expect(isLowCoverage({ ...base, coverage: null })).toBe(false)
 })
