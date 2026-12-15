@@ -11,7 +11,7 @@ from ctrt.export import queries as q
 from ctrt.export.models import write_schemas
 from ctrt.export.stats import stats
 from ctrt.export.writer import Tree, safe_id
-from ctrt.timeutil import service_day_anchor
+from ctrt.timeutil import day_type, service_day_anchor
 
 MIN_OBS = 500
 GROUPS = {  # --only group -> paths it owns
@@ -22,6 +22,7 @@ GROUPS = {  # --only group -> paths it owns
     "trips": ["trips"],
     "coverage": ["coverage.json"],
 }
+# Labels for ctrt.timeutil.time_band, the source of the band edges.
 BANDS = [
     (0, "Early", "04:00", "07:00"),
     (1, "AM peak", "07:00", "09:00"),
@@ -30,12 +31,6 @@ BANDS = [
     (4, "Evening", "18:00", "22:00"),
     (5, "Night", "22:00", "28:00"),
 ]
-
-
-def day_type(d: date) -> int:
-    return (
-        1 if d.weekday() >= 5 else 0
-    )  # shortcut: holidays count as weekdays; match W5's day_type if it differs
 
 
 def _by(rows, key):
@@ -104,8 +99,25 @@ def build_leaderboard(tree: Tree, rollup):
         per_route = {k: stats(v) for k, v in _by(months[month], lambda r: r["route_key"]).items()}
         ranked = {k: s for k, s in per_route.items() if s.n >= MIN_OBS}
         # Worst first: lowest on-time, then highest p90, then name (deterministic).
-        worst = sorted(ranked, key=lambda k: (ranked[k].on_time_pct, -ranked[k].p90_delay_secs, k))
-        best = sorted(ranked, key=lambda k: (-ranked[k].on_time_pct, ranked[k].p90_delay_secs, k))
+        # p90 None (should not happen at n >= MIN_OBS) sorts last in both lists.
+        worst = sorted(
+            ranked,
+            key=lambda k: (
+                ranked[k].on_time_pct,
+                ranked[k].p90_delay_secs is None,
+                -(ranked[k].p90_delay_secs or 0),
+                k,
+            ),
+        )
+        best = sorted(
+            ranked,
+            key=lambda k: (
+                -ranked[k].on_time_pct,
+                ranked[k].p90_delay_secs is None,
+                ranked[k].p90_delay_secs or 0,
+                k,
+            ),
+        )
 
         def rows(keys, ranked=ranked):
             return [

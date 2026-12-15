@@ -46,7 +46,7 @@ jobs:
         working-directory: backend
       - name: Export the static API
         working-directory: backend
-        run: uv run ctrt export --out ../frontend/dist/data
+        run: uv run --no-sync ctrt export --out ../frontend/dist/data
         env:
           # Repo secret DATABASE_URL: Neon production, direct connection string. Used only here.
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
