@@ -13,8 +13,8 @@ def test_help_lists_every_planned_command(capsys):
 
 
 def test_stub_says_which_worker_owns_it(capsys):
-    assert cli.main(["collect"]) == 1
-    assert "not implemented (W3)" in capsys.readouterr().err
+    assert cli.main(["import-weather"]) == 1
+    assert "not implemented (W9)" in capsys.readouterr().err
 
 
 def test_command_is_required():
@@ -27,14 +27,14 @@ def test_registered_module_replaces_its_stub(monkeypatch, capsys):
     import types
 
     def register(subparsers):
-        p = subparsers.add_parser("collect")
+        p = subparsers.add_parser("import-weather")
         p.set_defaults(func=lambda args: 7)
 
     fake = types.ModuleType("fake_collector_cli")
     fake.register = register
     monkeypatch.setitem(__import__("sys").modules, "fake_collector_cli", fake)
     monkeypatch.setattr(cli, "MODULES", [*cli.MODULES, "fake_collector_cli"])
-    assert cli.main(["collect"]) == 7
+    assert cli.main(["import-weather"]) == 7
 
 
 def test_missing_module_is_skipped_but_broken_module_is_not(monkeypatch, tmp_path):

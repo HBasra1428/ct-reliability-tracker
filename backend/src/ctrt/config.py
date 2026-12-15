@@ -3,6 +3,7 @@
 Values come from the process environment, then ``backend/.env`` (or ``./.env``).
 """
 
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -30,8 +31,8 @@ class Settings(BaseSettings):
     on_time_max_secs: int = 300  # inclusive
     max_pred_lead_secs: int = 600
     retention_days: int = 10
-    heartbeat_file: Path = Path("/tmp/ctrt-heartbeat")
-    stop_file: Path = Path("/tmp/ctrt-stop")
+    heartbeat_file: Path = Path(tempfile.gettempdir()) / "ctrt-heartbeat"
+    stop_file: Path = Path(tempfile.gettempdir()) / "ctrt-stop"
     watchdog_secs: int = 300
     healthcheck_url: str = ""
     timeline_days: int = 7
