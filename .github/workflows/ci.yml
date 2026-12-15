@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    paths: ["backend/**", ".github/workflows/ci.yml"]
+  pull_request:
+    paths: ["backend/**", ".github/workflows/ci.yml"]
+
+jobs:
+  backend:
+    name: backend (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Linux has Postgres, so a missing DB there is a failure, not a skip.
+      CTRT_REQUIRE_DB: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ctrt_test
+      # Empty TZPATH: zoneinfo ignores the OS tz database and uses only the pinned `tzdata`
+      # wheel, so every OS sees the same rules (e.g. Alberta's permanent UTC-6 from tzdata 2026f).
+      PYTHONTZPATH: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen
+      - name: Check tz rules come from the pinned tzdata wheel
+        run: |
+          uv run python -c "import zoneinfo, tzdata; assert zoneinfo.TZPATH == (), zoneinfo.TZPATH; print('tzdata', tzdata.IANA_VERSION)"
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      # Service containers are Linux-only on GitHub Actions, so start Postgres by hand there.
+      - name: Start Postgres 18 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=ctrt_test --health-cmd "pg_isready -U postgres" \
+            --health-interval 2s --health-retries 30 postgres:18
+          for i in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' pg)" = healthy ] && exit 0
+            sleep 1
+          done
+          echo "Postgres did not become healthy" && exit 1
+      - name: Note on DB tests (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          echo "No Postgres service on this runner: DB-backed tests are skipped (see pytest -rs)."
+      - run: uv run pytest --cov=ctrt --cov-report=term-missing

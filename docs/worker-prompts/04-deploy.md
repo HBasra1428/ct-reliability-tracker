@@ -4,7 +4,7 @@
 
 ---
 
-You are the senior engineer taking the Calgary Transit reliability tracker's collector to production. Per the spec this is **the project's real deadline**: the dataset only accumulates once this is live. Read `spec.md` ("Deployment and cost") and `docs/plan.md` first, especially §1 **D7**, §3, §7 Gate C, §8 and §9.
+You are the senior engineer taking the Edmonton Transit (ETS) reliability tracker's collector to production. Per the spec this is **the project's real deadline**: the dataset only accumulates once this is live. Read `spec.md` ("Deployment and cost") and `docs/plan.md` first, especially §1 **D7**, §3, §7 Gate C, §8 and §9.
 
 **Host: the lead's own always-on machine. Budget: $0.** The collector is **outbound-only**: it polls the feed, writes to Neon and pings healthchecks.io. No web server, no open ports, no port forwarding, no domain. **First ask the lead which OS the machine runs.** Support both paths below either way, because the lead may move the collector later:
 - **Linux path** (Ubuntu/Debian/Raspberry Pi OS 64-bit): Docker Engine + compose.

@@ -1,4 +1,4 @@
-# Calgary Transit reliability tracker: delivery plan
+# Edmonton Transit (ETS) reliability tracker: delivery plan
 
 Lead: you (with Claude as tech lead) · Source of truth: [`spec.md`](../spec.md) · Worker prompts: [`docs/worker-prompts/`](worker-prompts/)
 
@@ -19,6 +19,7 @@ The spec is solid. Reviewing it as the lead turned up six things that would hurt
 | D5 | **A per-minute `fetch_log` insert keeps Neon awake 24/7**, which defeats the 15-minute flush design. | Burns through the 100 CU-hour allowance anyway. | `fetch_log` rows are buffered in memory and written with the observations at each flush. A `flush_log` table records dedup ratios, which also gives you the "~100×" resume number. |
 | D6 | **The "last prediction before arrival" proxy can be stale.** If a trip drops out of the feed early, the stored "final" prediction for its later stops may have been made 40 minutes ahead. | Silent bias in delay. | `last_seen_at` = **feed header timestamp** of the last snapshot that carried that stop (not wall clock). The rollup excludes rows where `observed_arrival − last_seen_at > MAX_PRED_LEAD_SECS` (default 600) and reports how many it excluded. Raw rows are kept untouched. |
 | D7 | **$0 budget: no paid always-on host.** The spec puts the collector and a FastAPI server on Fly.io, which is no longer free. | A recurring bill, which you've ruled out. | **There is no API server.** The spec already says the API "never aggregates at request time" and every dashboard number is precomputed nightly, so the nightly job **exports the API as static JSON files** (§5) and deploys them to GitHub Pages together with the frontend. The only always-on process is the collector, which is **outbound-only** (it polls the feed, writes to Neon, and accepts no inbound connections). It therefore runs on any free machine with no domain, TLS, CORS or open ports to manage. |
+| D8 | **Agency switched from Calgary Transit to Edmonton Transit Service (ETS), 2026-12-14.** Calgary's realtime feed returned 502 "Connection timed out" from every network for over 20 hours, and the lead's home internet can't reach the City of Calgary's server at all. | Every "Calgary" in `spec.md` reads as ETS. | Feed `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb` (live, reachable from home, no hotspot). Schedule `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip`. Same `AGENCY_TZ` (America/Edmonton). Licence: City of Edmonton Open Data Terms of Use (v2.1), contact ets-gtfs@edmonton.ca. The pipeline code is unchanged: only the defaults changed. **Every measured number in this plan that came from Calgary (D1 volume, §4a sizes, `RETENTION_DAYS = 10`, the `2026SE-`/`2026DE-` period notes, route_id suffixes) is provisional until W0 re-measures on Edmonton.** First quick look (Sunday night): 332 trips, 60 routes, 13,839 stop updates, all with `stop_sequence`; arrival time/delay present on only ~400 of them, so departure times are likely the main signal. |
 
 Smaller decisions:
 - **Hour bands:** six bands, not 24, for the indefinitely-kept route rollup (storage). The stop drill-down keeps true hourly resolution in a fixed-size rolling profile table.
@@ -62,7 +63,7 @@ ct-reliability-tracker/
 │   │   ├── config.py               # W1: pydantic-settings, all env vars below
 │   │   ├── db.py                   # W1: connection helpers (sync psycopg 3)
 │   │   ├── timeutil.py             # W1: service-day maths (pitfall #2), fully tested
-│   │   ├── cli.py                  # W1 creates; each worker registers its own subcommand
+│   │   ├── cli.py                  # W1: dispatcher; lists module paths in cli.MODULES (workers don't edit it)
 │   │   ├── migrations/             # W1: 0001_init.sql + runner. Others add numbered files only
 │   │   ├── gtfs_static/            # W2
 │   │   ├── collector/              # W3
@@ -87,21 +88,25 @@ ct-reliability-tracker/
 
 **Build contract between W6 and W7:** `npm run build` (in `frontend/`) outputs to `frontend/dist/`. `ctrt export --out frontend/dist/data` writes the static API into it. Pages serves both from one origin, so there's no CORS and no mixed content.
 
-**Ownership rule:** a worker edits only files in its own area, plus `cli.py` (one subcommand registration each) and `pyproject.toml` (adding dependencies). Never edit an existing migration; add the next number reserved for you (W2 → `0002_*`, W3 → `0003_*`, W5 → `0005_*`, W6 → `0006_*`, W9 → `0009_*`). If you need a change in someone else's area, say so in your final report instead of making it.
+**CLI contract (as built by W1):** `cli.MODULES` already reserves `ctrt.gtfs_static.cli` (W2), `ctrt.collector.cli` (W3), `ctrt.ops` (W4), `ctrt.rollup.cli` (W5), `ctrt.export.cli` (W6) and `ctrt.weather.cli` (W9). Each worker creates its module with a `register(subparsers)` function and never edits `cli.py`.
+
+**Time zones in tests:** use America/Denver for any 25-hour-day test (Edmonton has no fall-back since tzdata 2026f).
+
+**Ownership rule:** a worker edits only files in its own area, plus `pyproject.toml` (adding dependencies). Never edit an existing migration; add the next number reserved for you (W2 → `0002_*` and `0004_*` (S2), W3 → `0003_*`, W5 → `0005_*`, W6 → `0006_*`, W9 → `0009_*`). If you need a change in someone else's area, say so in your final report instead of making it.
 
 ## 3. Config contract (`ctrt.config.Settings`, env vars)
 
 | Var | Default | Used by |
 |---|---|---|
 | `DATABASE_URL` | none | all (direct, non-pooled: needed for `COPY` and temp tables) |
-| `FEED_URL` | `http://transitdata.calgary.ca/ctransit/tripupdates.pb` | W3 |
-| `SCHEDULE_URL` | `https://data.calgary.ca/download/npk7-z3bj/application%2Fzip` | W2 |
+| `FEED_URL` | `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb` | W3 |
+| `SCHEDULE_URL` | `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip` | W2 |
 | `AGENCY_TZ` | `America/Edmonton` | all |
 | `POLL_SECONDS` / `FLUSH_SECONDS` | `60` / `900` | W3 |
 | `HTTP_TIMEOUT_SECONDS` | `20` | W2, W3 |
 | `ON_TIME_MIN_SECS` / `ON_TIME_MAX_SECS` | `-60` / `300` (inclusive) | W5, W6 |
 | `MAX_PRED_LEAD_SECS` | `600` | W5 |
-| `RETENTION_DAYS` | `90` (expect to lower at Gate A) | W5 |
+| `RETENTION_DAYS` | `10` (Gate A, S2; provisional until the observed share is measured at Gate B) | W5 |
 | `HEARTBEAT_FILE` | `/tmp/ctrt-heartbeat` | W3 writes each loop iteration; W4's Docker `HEALTHCHECK` reads it |
 | `STOP_FILE` | `/tmp/ctrt-stop` (Windows: `C:\ctrt\data\stop`) | W3 flushes and exits cleanly when it appears; W4's Windows shutdown script creates it |
 | `WATCHDOG_SECS` | `300` | W3: exit with code 3 if the loop hangs, so the supervisor restarts it |
@@ -110,7 +115,73 @@ ct-reliability-tracker/
 | `EXPORT_DIR` | `frontend/dist/data` | W6 |
 | `USER_AGENT` | `ct-reliability-tracker/0.1 (+<repo url>)` | W2, W3, W9 |
 
-## 4. Database schema (contract): `backend/src/ctrt/migrations/0001_init.sql`
+## 4. Database schema (contract)
+
+> **Read §4a first.** Gate A adopted the compact layout **S2** (decided 2026-12-14). Migrations `0002` (W2: `feed_hash` no longer unique) and `0004` (S2) change the `0001` tables below. Where §4a and the `0001` listing disagree, **§4a wins**. The `0001` listing stays as the record of what that migration created.
+
+### 4a. Compact layout S2 (migration `0004`, the current contract)
+
+**Why:** measured at Gate A (W0 `docs/feed-findings.md` §2, W2 report), one schedule version in the `0001` layout is **330 MB**, and observations run about **350k trip-stops/day**. The `0001` layout can't hold 8 days of raw data under 1 GB. S2 brings one schedule version to about 25 MB and makes `observation` rows narrow. **`RETENTION_DAYS = 10`** (provisional: raise it once Gate B measures the share of scheduled trip-stops actually observed).
+
+```sql
+-- Surrogate integer keys (global, stable across versions; never reused)
+alter table stop add column stop_idx serial unique;
+alter table trip add column trip_idx serial unique;
+
+-- Schedule: one row per trip, stops as parallel arrays ordered by stop_sequence.
+create table trip_schedule (
+  trip_idx       int   primary key references trip(trip_idx) on delete cascade,
+  stop_sequences int[] not null,   -- GTFS stop_sequence values, ascending (may be non-contiguous)
+  stop_idx       int[] not null,   -- stop.stop_idx, same version as the trip
+  arrival_secs   int[] not null,   -- seconds from service-day anchor; may exceed 86400
+  check (cardinality(stop_sequences) = cardinality(stop_idx)
+     and cardinality(stop_idx) = cardinality(arrival_secs))
+);
+-- 0004 fills trip_schedule from scheduled_stop_time (array_agg ... order by stop_sequence), then drops scheduled_stop_time.
+
+-- Observation: only what can't be derived. scheduled time, observed time, stop_id, route and
+-- version all come from trip_idx -> trip / trip_schedule.
+drop table observation;  -- empty at this point (no collector has run)
+create table observation (
+  service_date   date     not null,
+  trip_idx       int      not null references trip(trip_idx),   -- no cascade: protects history
+  stop_sequence  smallint not null,
+  delay_secs     int,                 -- null only when SKIPPED
+  stop_rel       smallint not null,   -- GTFS-RT StopTimeUpdate enum: 0 SCHEDULED, 1 SKIPPED
+  n_updates      smallint not null default 1,   -- saturates at 32767
+  last_seen_secs int      not null,   -- FEED HEADER ts of the last carrying snapshot, as secs from the service-day anchor
+  primary key (service_date, trip_idx, stop_sequence),
+  check (stop_rel = 1 or delay_secs is not null)
+);
+-- Derived values (one SQL view, ctrt_observation_v, defined in 0004 and used by the rollup, export and report):
+--   scheduled_secs   = arrival_secs[array_position(stop_sequences, stop_sequence)]
+--   scheduled_arrival = anchor(service_date) + scheduled_secs   (anchor = local noon − 12 h, AGENCY_TZ)
+--   observed_arrival  = scheduled_arrival + delay_secs
+--   lead_secs        = scheduled_secs + delay_secs − last_seen_secs   (D6 low-confidence test: lead_secs > MAX_PRED_LEAD_SECS)
+--   out-of-order guard on upsert: only overwrite when excluded.last_seen_secs >= observation.last_seen_secs
+
+drop table trip_cancellation;
+create table trip_cancellation (
+  service_date   date     not null,
+  trip_idx       int      not null references trip(trip_idx),
+  first_seen_at  timestamptz not null,
+  last_seen_at   timestamptz not null,
+  n_updates      smallint not null default 1,
+  primary key (service_date, trip_idx)
+);
+
+-- Routes are grouped by their public route number (Calgary's route_id carried a per-schedule-period suffix; W0 checks Edmonton).
+alter table route_daily_rollup rename column route_id to route_key;   -- = route.short_name (fallback route_id)
+alter table route_daily_rollup alter column delay_hist type smallint[];  -- rollup fails loudly if a bin > 32767
+```
+
+Consequences for workers:
+- **W2:** writes `trip_schedule` (not `scheduled_stop_time`). It assigns `trip_idx`/`stop_idx` via the serial columns. `active_versions()` and the shared SQL in `ctrt.gtfs_static.sql` expose a **trip lookup**: `(version for service_date, trip_id) → trip_idx` plus `stop_sequence ↔ array position`.
+- **W3:** resolves `trip_id → trip_idx` and the stop position at flush time in SQL, and stores only `delay_secs` + `last_seen_secs`. Delay-only predictions don't need the scheduled time to be stored; absolute-time predictions need `scheduled_secs` to compute `delay_secs`.
+- **W5/W6:** read through `ctrt_observation_v`, group by `route_key`, and convert `delay_hist` from `smallint[]`.
+- **Old schedule versions:** pruned when no `observation`/`trip_cancellation` row references any of their trips (unchanged rule, now via `trip_idx`).
+
+### 4b. Original `0001_init.sql` (as merged; amended by §4a)
 
 ```sql
 create table schedule_version (
@@ -268,7 +339,7 @@ create table schema_migrations (
 
 **Histogram bins** (`delay_hist`, 42 ints): bin 0 = delay < −600 s; bins 1–40 = `[−600 + 60·(i−1), −600 + 60·i)`; bin 41 = ≥ +1800 s. Exactly one implementation of the edges (`ctrt/rollup/hist.py`) is shared by the rollup and the export.
 
-**Scheduled timestamp rule (pitfall #2):** `scheduled = (local noon on service_date) − 12h + arrival_secs`, in `AGENCY_TZ`. This is the GTFS definition and is correct on 23- and 25-hour DST days. It lives in `ctrt.timeutil` and nowhere else.
+**Scheduled timestamp rule (pitfall #2):** `scheduled = (local noon on service_date) − 12h + arrival_secs`, in `AGENCY_TZ`. This is the GTFS definition and is correct on 23- and 25-hour DST days. It lives in `ctrt.timeutil` and nowhere else. **Note (tzdata 2026f):** America/Edmonton moved to permanent UTC−6 on 2026-03-08, so the collected data will see no DST transitions. Code must still go through `zoneinfo` + a pinned `tzdata` (no hardcoded offsets), and tests cover the 25 h case on America/Denver.
 
 ## 5. Static API contract (`/data/*.json`, generated nightly, served by GitHub Pages)
 
@@ -341,7 +412,7 @@ Every prompt ends with this report format:
 
 **Gate B: data is real** (after W2 + W3, run the collector locally against Neon `dev` for 24 h)
 - [ ] `ctrt report` shows: rows/day, dedup ratio (`raw_updates / upserted`), share of `n_updates = 1`, unmatched %, delay distribution (p5/p50/p95), after-midnight trips with sane delays (no ±24 h outliers), cancellations count.
-- [ ] Spot-check 3 trips against the official Calgary Transit schedule (importer) and 3 observations against the live app (collector).
+- [ ] Spot-check 3 trips against the official ETS schedule (importer) and 3 observations against the live app (collector).
 - [ ] Compute hours used on Neon during the 24 h: about 2 CU-h/day or less is on track.
 - [ ] Expect to find at least one bug here. Fix it before deploying.
 
@@ -366,6 +437,19 @@ Every prompt ends with this report format:
 | Before Gate A | Create a Neon project plus a `dev` branch. Put the **direct** connection string in a local `backend/.env`. |
 | Before Wave C | Get the collector machine ready: it must stay on 24/7, never sleep, use wired ethernet if possible, and keep its clock synced. Tell W4 its OS (Linux, Raspberry Pi OS or Windows). Create a free healthchecks.io check (period 15 min, grace 30 min). Repo secret: `DATABASE_URL` (prod, direct). |
 | Before Wave D | Repo → Settings → Pages → Source: GitHub Actions. |
+
+### Neon (set up 2026-12-14)
+| Item | Value |
+|---|---|
+| Project | `bold-frost-63127084` (`ct-reliability-tracker`), org `org-polished-sound-41338396`, free plan |
+| Region | `aws-us-west-2` (Oregon) |
+| Postgres | **18**: local and CI test containers use `postgres:18` to match |
+| Branch `production` | `br-snowy-water-bf3wha3s`: default and primary branch. **Production data only.** Never point tests or experiments at it |
+| Database | `neondb`. Neon Auth's `neon_auth` schema exists, but this project doesn't use it; our tables go in `public` |
+| Branch limit | 10 (free plan) |
+| Branch `dev` | `br-cold-glitter-bfyro1t5`: child of `production`, compute fixed at 0.25 CU. Used for Gates A/B, importer and collector trials. Safe to reset from its parent at any time. Neon's default scale-to-zero applies (the free plan doesn't allow changing the suspend timeout) |
+
+Connection strings are never committed. They live only in a git-ignored `backend/.env` and in GitHub secrets.
 
 ## 9. Risk register
 

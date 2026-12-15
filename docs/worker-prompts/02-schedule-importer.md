@@ -4,10 +4,10 @@
 
 ---
 
-You are a senior data engineer building the static GTFS importer for the Calgary Transit reliability tracker. Read `spec.md`, `docs/plan.md` (§1 D2/D3, §3, §4 especially) and `docs/feed-findings.md` first. This is spec build step 2, and it addresses pitfall #3 (schedule versioning). Overwriting schedule data in place silently corrupts history, so every import creates a **new version**, and nothing ever mutates an existing version's rows.
+You are a senior data engineer building the static GTFS importer for the Edmonton Transit (ETS) reliability tracker. Read `spec.md`, `docs/plan.md` (§1 D2/D3, §3, §4 especially) and `docs/feed-findings.md` first. This is spec build step 2, and it addresses pitfall #3 (schedule versioning). Overwriting schedule data in place silently corrupts history, so every import creates a **new version**, and nothing ever mutates an existing version's rows.
 
 ## Your files
-`backend/src/ctrt/gtfs_static/**`, `backend/tests/test_gtfs_static*.py`, `.github/workflows/import-schedule.yml`, one subcommand registration in `cli.py`, deps in `pyproject.toml`. Migration number reserved for you, if needed: `0002_*`.
+`backend/src/ctrt/gtfs_static/**`, `backend/tests/test_gtfs_static*.py`, `.github/workflows/import-schedule.yml`, the module `ctrt/gtfs_static/cli.py` with `register(subparsers)` (already listed in `cli.MODULES`; don't edit `ctrt/cli.py`), deps in `pyproject.toml`. Migration number reserved for you, if needed: `0002_*`.
 
 ## Behaviour of `ctrt import-schedule [--url URL | --file PATH] [--force] [--dry-run]`
 
@@ -27,7 +27,7 @@ You are a senior data engineer building the static GTFS importer for the Calgary
 7. **Version lookup helper** for others: `ctrt.gtfs_static.active_versions(conn, service_date) -> list[int]` returns versions whose date range covers the date, newest first. Document it. W3 uses the same rule in SQL; put the SQL fragment in `ctrt/gtfs_static/sql.py` as a constant so both use one definition.
 
 ## Performance target
-Full Calgary import (expect ~2–3M stop_times rows, per W0) completes in **< 5 min** against Neon from a GitHub Actions runner, with peak RSS < 300 MB. Measure both and report them. If it's slower, check that you're streaming `COPY`, not `executemany`.
+Full Edmonton import (expect ~2–3M stop_times rows, per W0) completes in **< 5 min** against Neon from a GitHub Actions runner, with peak RSS < 300 MB. Measure both and report them. If it's slower, check that you're streaming `COPY`, not `executemany`.
 
 ## Workflow `.github/workflows/import-schedule.yml`
 - `schedule: cron '17 9 * * 1'` (weekly, off the hour) plus `workflow_dispatch` with a `force` input.
@@ -43,6 +43,6 @@ Full Calgary import (expect ~2–3M stop_times rows, per W0) completes in **< 5 
 - Prune never deletes a referenced version or the newest one.
 
 ## Spot check (required, write it in your report)
-After importing the real feed into the Neon `dev` branch, pick **3 trips** (one bus, one CTrain, one with after-midnight times) and compare 3 stop times each against the official Calgary Transit schedule (website or trip planner). Record route, trip, stop, ours vs theirs.
+After importing the real feed into the Neon `dev` branch, pick **3 trips** (one bus, one LRT, one with after-midnight times) and compare 3 stop times each against the official ETS schedule (website or trip planner). Record route, trip, stop, ours vs theirs.
 
 End with the report format from `docs/plan.md` §6, including import time, peak memory, row counts, and DB size added per version (`pg_total_relation_size`).

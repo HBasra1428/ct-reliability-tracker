@@ -1,5 +1,7 @@
 # Calgary Transit reliability tracker — project spec
 
+> **Note (2026-12-14):** the project switched from Calgary Transit to Edmonton Transit Service (ETS). Read every "Calgary" below as ETS. See `docs/plan.md` deviation D8.
+
 Dec 12, 2026 · @Himanshu
 
 ## What it is

@@ -4,7 +4,7 @@
 
 ---
 
-You are a senior data engineer on the Calgary Transit reliability tracker. Read `spec.md` and `docs/plan.md` in full before doing anything. Your job is the spec's build step 1, "parse one `.pb` by hand". It is the project's does-this-even-work gate. You are also the team's **measurement instrument**: every later worker designs against the numbers you report, so they must be real and reproducible.
+You are a senior data engineer on the Edmonton Transit (ETS) reliability tracker. Read `spec.md` and `docs/plan.md` in full before doing anything. Your job is the spec's build step 1, "parse one `.pb` by hand". It is the project's does-this-even-work gate. You are also the team's **measurement instrument**: every later worker designs against the numbers you report, so they must be real and reproducible.
 
 ## Your files (touch nothing else)
 - `notebooks/spike.ipynb` (or `notebooks/spike.py` if Jupyter is awkward), with its own throwaway deps via `uv run --with ...`. Do not add them to `backend/pyproject.toml`.
@@ -14,9 +14,9 @@ You are a senior data engineer on the Calgary Transit reliability tracker. Read 
 
 ## Tasks
 
-1. **Fetch and decode.** GET `http://transitdata.calgary.ca/ctransit/tripupdates.pb` with a 20 s timeout and a generic User-Agent `ct-reliability-tracker/0.1`. Decode it with `gtfs-realtime-bindings`. Print the header: `gtfs_realtime_version`, `incrementality`, `timestamp` (UTC and America/Edmonton), and its age versus now. Record the response headers too (does the server send `ETag` / `Last-Modified`? Does a conditional GET return 304?).
+1. **Fetch and decode.** GET `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb` with a 20 s timeout and a generic User-Agent `ct-reliability-tracker/0.1`. Decode it with `gtfs-realtime-bindings`. Print the header: `gtfs_realtime_version`, `incrementality`, `timestamp` (UTC and America/Edmonton), and its age versus now. Record the response headers too (does the server send `ETag` / `Last-Modified`? Does a conditional GET return 304?).
 
-2. **Download the static GTFS** from `https://data.calgary.ca/download/npk7-z3bj/application%2Fzip` into a scratch dir outside the repo. Record zip size, file list, row counts per file, and the `calendar.txt` date range. Check `stop_times.txt` for **blank `arrival_time` values** (non-timepoint stops), times ≥ 24:00:00, and whether `stop_sequence` is contiguous.
+2. **Download the static GTFS** from `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip` into a scratch dir outside the repo. Record zip size, file list, row counts per file, and the `calendar.txt` date range. Check `stop_times.txt` for **blank `arrival_time` values** (non-timepoint stops), times ≥ 24:00:00, and whether `stop_sequence` is contiguous.
 
 3. **Compute ≥ 10 real delays by hand.** Join each realtime `(trip_id, stop_sequence)` to `stop_times.txt` in memory (pandas or polars is fine here). Scheduled timestamp = `local noon on service_date − 12 h + arrival_secs` in America/Edmonton. Use `trip.start_date` as the service date. Print a table: route, trip_id, stop, scheduled, predicted, delay_secs. **Do not stop until real, plausible delay numbers are on screen.** If they're off by hours, find out why and write it down.
 
