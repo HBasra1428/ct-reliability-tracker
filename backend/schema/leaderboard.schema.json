@@ -1,0 +1,183 @@
+{
+ "$defs": {
+  "LeaderRow": {
+   "properties": {
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "on_time_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "On Time Pct"
+    },
+    "early_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Early Pct"
+    },
+    "late_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Late Pct"
+    },
+    "p50_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P50 Delay Secs"
+    },
+    "p90_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P90 Delay Secs"
+    },
+    "trips_scheduled": {
+     "title": "Trips Scheduled",
+     "type": "integer"
+    },
+    "trips_observed": {
+     "title": "Trips Observed",
+     "type": "integer"
+    },
+    "trips_cancelled": {
+     "title": "Trips Cancelled",
+     "type": "integer"
+    },
+    "cancel_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Cancel Rate"
+    },
+    "missing_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Missing Rate"
+    },
+    "coverage": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Coverage"
+    },
+    "n_low_conf": {
+     "title": "N Low Conf",
+     "type": "integer"
+    },
+    "rank": {
+     "title": "Rank",
+     "type": "integer"
+    },
+    "route": {
+     "title": "Route",
+     "type": "string"
+    }
+   },
+   "required": [
+    "n",
+    "on_time_pct",
+    "early_pct",
+    "late_pct",
+    "p50_delay_secs",
+    "p90_delay_secs",
+    "trips_scheduled",
+    "trips_observed",
+    "trips_cancelled",
+    "cancel_rate",
+    "missing_rate",
+    "coverage",
+    "n_low_conf",
+    "rank",
+    "route"
+   ],
+   "title": "LeaderRow",
+   "type": "object"
+  }
+ },
+ "properties": {
+  "month": {
+   "title": "Month",
+   "type": "string"
+  },
+  "min_obs": {
+   "title": "Min Obs",
+   "type": "integer"
+  },
+  "worst": {
+   "items": {
+    "$ref": "#/$defs/LeaderRow"
+   },
+   "title": "Worst",
+   "type": "array"
+  },
+  "best": {
+   "items": {
+    "$ref": "#/$defs/LeaderRow"
+   },
+   "title": "Best",
+   "type": "array"
+  },
+  "excluded_low_volume": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Excluded Low Volume",
+   "type": "array"
+  }
+ },
+ "required": [
+  "month",
+  "min_obs",
+  "worst",
+  "best",
+  "excluded_low_volume"
+ ],
+ "title": "Leaderboard",
+ "type": "object"
+}

@@ -1,0 +1,190 @@
+{
+ "$defs": {
+  "Columnar": {
+   "properties": {
+    "seq": {
+     "items": {
+      "type": "integer"
+     },
+     "title": "Seq",
+     "type": "array"
+    },
+    "stop_id": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": "Stop Id",
+     "type": "array"
+    },
+    "sched_secs": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": "Sched Secs",
+     "type": "array"
+    },
+    "delay": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": "Delay",
+     "type": "array"
+    },
+    "n_updates": {
+     "items": {
+      "type": "integer"
+     },
+     "title": "N Updates",
+     "type": "array"
+    },
+    "rel": {
+     "items": {
+      "type": "integer"
+     },
+     "title": "Rel",
+     "type": "array"
+    },
+    "low_conf": {
+     "items": {
+      "type": "integer"
+     },
+     "title": "Low Conf",
+     "type": "array"
+    }
+   },
+   "required": [
+    "seq",
+    "stop_id",
+    "sched_secs",
+    "delay",
+    "n_updates",
+    "rel",
+    "low_conf"
+   ],
+   "title": "Columnar",
+   "type": "object"
+  },
+  "Trip": {
+   "properties": {
+    "trip_id": {
+     "title": "Trip Id",
+     "type": "string"
+    },
+    "headsign": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Headsign"
+    },
+    "direction_id": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Direction Id"
+    },
+    "first_scheduled_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "First Scheduled Secs"
+    },
+    "final_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Final Delay Secs"
+    },
+    "cancelled": {
+     "title": "Cancelled",
+     "type": "boolean"
+    },
+    "stops": {
+     "$ref": "#/$defs/Columnar"
+    }
+   },
+   "required": [
+    "trip_id",
+    "headsign",
+    "direction_id",
+    "first_scheduled_secs",
+    "final_delay_secs",
+    "cancelled",
+    "stops"
+   ],
+   "title": "Trip",
+   "type": "object"
+  }
+ },
+ "properties": {
+  "route": {
+   "title": "Route",
+   "type": "string"
+  },
+  "service_date": {
+   "format": "date",
+   "title": "Service Date",
+   "type": "string"
+  },
+  "anchor": {
+   "format": "date-time",
+   "title": "Anchor",
+   "type": "string"
+  },
+  "trips": {
+   "items": {
+    "$ref": "#/$defs/Trip"
+   },
+   "title": "Trips",
+   "type": "array"
+  }
+ },
+ "required": [
+  "route",
+  "service_date",
+  "anchor",
+  "trips"
+ ],
+ "title": "TripsFile",
+ "type": "object"
+}

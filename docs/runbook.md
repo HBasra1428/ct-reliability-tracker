@@ -159,3 +159,16 @@ the oldest keys are dropped and the log says so.
 - **Permissions:** `install.ps1` strips inherited ACLs from `C:\ctrt` (otherwise any local user could
   edit scripts that run as SYSTEM at shutdown). The service account can read the code and write only
   `data`, `logs`, `uv-cache`. Keep it that way when adding files.
+
+## Publishing the site (`publish.yml`)
+- Runs after a successful `nightly-rollup`, on pushes to `main` touching `frontend/**` or
+  `backend/src/ctrt/export/**`, and by hand. It builds the frontend (skipped until
+  `frontend/package.json` exists), runs `ctrt export --out frontend/dist/data` (secret
+  `DATABASE_URL`, used only in that step) and uploads the Pages artifact.
+- **GitHub Pages is off.** The deploy job runs only when the repo variable `PAGES_ENABLED` is
+  `true`. When you enable Pages (Settings > Pages > Source: GitHub Actions), also add the variable
+  (Settings > Secrets and variables > Actions > Variables).
+- The export fails over 300 MB total or 5 MB per file. Lower `TIMELINE_DAYS` if `trips/` is the
+  cause. `ctrt export --check --out /tmp/x` prints the size table without writing.
+- After a schema change in `ctrt/export/models.py`: `uv run ctrt export --schema-only --out .`
+  in `backend/` and commit `backend/schema/` (a test fails when it is stale).

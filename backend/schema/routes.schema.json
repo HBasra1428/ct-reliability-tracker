@@ -1,0 +1,209 @@
+{
+ "$defs": {
+  "RouteListItem": {
+   "properties": {
+    "route_id": {
+     "title": "Route Id",
+     "type": "string"
+    },
+    "short_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Short Name"
+    },
+    "long_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Long Name"
+    },
+    "route_type": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Route Type"
+    },
+    "color": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Color"
+    },
+    "last28": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Stats"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "route_id",
+    "short_name",
+    "long_name",
+    "route_type",
+    "color",
+    "last28"
+   ],
+   "title": "RouteListItem",
+   "type": "object"
+  },
+  "Stats": {
+   "properties": {
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "on_time_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "On Time Pct"
+    },
+    "early_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Early Pct"
+    },
+    "late_pct": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Late Pct"
+    },
+    "p50_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P50 Delay Secs"
+    },
+    "p90_delay_secs": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "P90 Delay Secs"
+    },
+    "trips_scheduled": {
+     "title": "Trips Scheduled",
+     "type": "integer"
+    },
+    "trips_observed": {
+     "title": "Trips Observed",
+     "type": "integer"
+    },
+    "trips_cancelled": {
+     "title": "Trips Cancelled",
+     "type": "integer"
+    },
+    "cancel_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Cancel Rate"
+    },
+    "missing_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Missing Rate"
+    },
+    "coverage": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Coverage"
+    },
+    "n_low_conf": {
+     "title": "N Low Conf",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "n",
+    "on_time_pct",
+    "early_pct",
+    "late_pct",
+    "p50_delay_secs",
+    "p90_delay_secs",
+    "trips_scheduled",
+    "trips_observed",
+    "trips_cancelled",
+    "cancel_rate",
+    "missing_rate",
+    "coverage",
+    "n_low_conf"
+   ],
+   "title": "Stats",
+   "type": "object"
+  }
+ },
+ "items": {
+  "$ref": "#/$defs/RouteListItem"
+ },
+ "type": "array"
+}

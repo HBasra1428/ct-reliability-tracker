@@ -1,0 +1,87 @@
+name: publish
+
+# The only deploy path for the site: build the frontend, export the static JSON next to it, publish.
+# GitHub Pages is NOT enabled yet. The deploy job runs only when the repo variable PAGES_ENABLED is
+# 'true' (Settings > Secrets and variables > Actions > Variables); set it when you turn Pages on
+# (Settings > Pages > Source: GitHub Actions). Until then every run still builds and exports.
+on:
+  workflow_run:
+    workflows: [nightly-rollup]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ["frontend/**", "backend/src/ctrt/export/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # workflow_run fires on any outcome of nightly-rollup; publish only after a success.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - id: fe
+        run: '[ -f frontend/package.json ] && echo present=true >> "$GITHUB_OUTPUT" || echo "no frontend/package.json yet: skipping the frontend build"'
+      - uses: actions/setup-node@v4
+        if: steps.fe.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - if: steps.fe.outputs.present == 'true'
+        working-directory: frontend
+        run: npm ci && npm run build
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --no-dev
+        working-directory: backend
+      - name: Export the static API
+        working-directory: backend
+        run: uv run --no-sync ctrt export --out ../frontend/dist/data
+        env:
+          # Repo secret DATABASE_URL: Neon production, direct connection string. Used only here.
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Smoke check
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, sys
+          d = "frontend/dist/data/"
+          meta = json.load(open(d + "meta.json"))
+          routes = json.load(open(d + "routes.json"))
+          assert len(routes) > 100, f"routes.json has only {len(routes)} routes"
+          last = meta["last_rollup_date"]
+          age = (datetime.date.today() - datetime.date.fromisoformat(last)).days if last else None
+          if age is None or age > 2:
+              msg = f"last_rollup_date is {last} (age {age} days)"
+              if os.environ["GITHUB_EVENT_NAME"] == "push":  # a frontend-only push may precede the rollup
+                  print(f"::warning::{msg}")
+              else:
+                  sys.exit(msg)
+          print("ok:", len(routes), "routes, last_rollup_date", last)
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist
+
+  deploy:
+    needs: build
+    if: vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
