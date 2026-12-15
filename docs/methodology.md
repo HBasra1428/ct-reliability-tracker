@@ -28,8 +28,9 @@ predicted arrival (negative lead) is kept. Raw rows are never changed.
 ## Cancelled and missing trips (survivorship bias)
 A cancelled trip produces no delays, so a route that cancels its worst runs would look *more* punctual. For each route
 and band we therefore also count trips **scheduled** (from the timetable), **observed** (at least one usable
-prediction), **cancelled** (the agency said so) and **missing** (scheduled minus observed minus cancelled).
-Observations on a cancelled trip are ignored. Skipped stops are counted (`n_skipped`), not timed. Trips the agency adds
+prediction), **cancelled** (the agency said so and it never ran) and **missing** (scheduled minus observed minus cancelled).
+A trip counts as cancelled only if it has no usable observation that day: one cancelled and then reinstated is
+observed, and its delays are kept. Skipped stops are counted (`n_skipped`), not timed. Trips the agency adds
 that are not in the timetable (ADDED) are not included.
 
 ## Coverage

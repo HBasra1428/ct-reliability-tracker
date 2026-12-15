@@ -1,18 +1,22 @@
 -- One service date (%(d)s) into route_daily_rollup. Reads observations only through ctrt_observation_v.
 -- usable = confident (lead <= MAX_PRED_LEAD_SECS; negative lead counts as confident), not skipped,
--- trip not in trip_cancellation. Cancelled trips' rows are left out of every delay stat (D6).
+-- A trip is cancelled only if it has a trip_cancellation row and no usable observation; a cancelled
+-- trip that was later observed counts as observed and keeps its delay rows. `dead` rows (cancelled
+-- trips) are left out of n_skipped / n_low_conf.
 with a as (
   select ((%(d)s::date + time '12:00') at time zone %(tz)s) - interval '12 hours' as anchor
 ), obs as (
   select v.route_key, v.trip_idx, v.delay_secs, v.lead_secs, v.stop_rel,
-         ctrt_time_band(v.scheduled_secs / 3600) as band,
-         c.trip_idx is not null as cancelled
+         ctrt_time_band(v.scheduled_secs / 3600) as band
   from ctrt_observation_v v
-  left join trip_cancellation c on c.service_date = v.service_date and c.trip_idx = v.trip_idx
   where v.service_date = %(d)s and v.scheduled_secs is not null
 ), usable as (
-  select * from obs
-  where not cancelled and stop_rel = 0 and lead_secs <= %(lead)s
+  select * from obs where stop_rel = 0 and lead_secs <= %(lead)s
+), seen as (
+  select distinct t.trip_id from usable u join trip t on t.trip_idx = u.trip_idx
+), dead as (
+  select c.trip_idx from trip_cancellation c join trip t on t.trip_idx = c.trip_idx
+  where c.service_date = %(d)s and t.trip_id not in (select trip_id from seen)
 ), stats as (
   select route_key, band, count(*) as n,
          count(*) filter (where delay_secs between %(lo)s and %(hi)s) as n_on_time,
@@ -31,27 +35,36 @@ with a as (
   group by 1, 2
 ), excluded as (
   select route_key, band,
-         count(*) filter (where not cancelled and stop_rel = 1) as n_skipped,
-         count(*) filter (where not cancelled and stop_rel = 0 and lead_secs > %(lead)s) as n_low_conf
-  from obs group by 1, 2
+         count(*) filter (where stop_rel = 1) as n_skipped,
+         count(*) filter (where stop_rel = 0 and lead_secs > %(lead)s) as n_low_conf
+  from obs where trip_idx not in (select trip_idx from dead) group by 1, 2
+), used as (
+  select trip_idx from observation where service_date = %(d)s
+  union select trip_idx from trip_cancellation where service_date = %(d)s
+), ver as (
+  -- versions the day's rows were recorded under, plus the newest one covering the day
+  select t.version_id from trip t join used u on u.trip_idx = t.trip_idx
+  union select max(version_id) from service_day where service_date = %(d)s
 ), sched as (
-  select coalesce(r.short_name, r.route_id) as route_key, t.trip_idx,
+  -- one row per trip_id, preferring the version the observations used, then the newest
+  select distinct on (t.trip_id) coalesce(r.short_name, r.route_id) as route_key, t.trip_id,
          ctrt_time_band(ts.arrival_secs[1] / 3600) as band
-  from (select max(version_id) as id from service_day where service_date = %(d)s) ver
-  join trip t on t.version_id = ver.id
+  from ver
+  join trip t on t.version_id = ver.version_id
   join service_day sd on sd.version_id = t.version_id and sd.service_id = t.service_id
                      and sd.service_date = %(d)s
   join trip_schedule ts on ts.trip_idx = t.trip_idx
   left join route r on r.version_id = t.version_id and r.route_id = t.route_id
-), seen as (
-  select distinct trip_idx from usable
+  left join used u on u.trip_idx = t.trip_idx
+  order by t.trip_id, (u.trip_idx is not null) desc, t.version_id desc
+), cancelled as (
+  select distinct t.trip_id from trip_cancellation c join trip t on t.trip_idx = c.trip_idx
+  where c.service_date = %(d)s and t.trip_id not in (select trip_id from seen)
 ), trips as (
   select s.route_key, s.band, count(*) as scheduled,
-         count(*) filter (where c.trip_idx is null and u.trip_idx is not null) as observed,
-         count(*) filter (where c.trip_idx is not null) as cancelled
+         count(*) filter (where s.trip_id in (select trip_id from seen)) as observed,
+         count(*) filter (where s.trip_id in (select trip_id from cancelled)) as cancelled
   from sched s
-  left join trip_cancellation c on c.service_date = %(d)s and c.trip_idx = s.trip_idx
-  left join seen u on u.trip_idx = s.trip_idx
   group by 1, 2
 ), cov as (
   select ctrt_time_band(g.m / 60) as band, round(count(p.m)::numeric / count(*), 3) as coverage

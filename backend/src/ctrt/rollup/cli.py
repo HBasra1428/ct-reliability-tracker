@@ -21,8 +21,8 @@ def _yesterday() -> date:
     return datetime.now(ZoneInfo(get_settings().agency_tz)).date() - timedelta(days=1)
 
 
-def rollup_dates(conn, dates: list[date], *, profile: bool = True) -> None:
-    """Re-roll each date in its own transaction (delete, then insert), then rebuild the profile."""
+def rollup_dates(conn, dates: list[date], *, profile_end: date | None = None) -> None:
+    """Re-roll each date in its own transaction (delete, then insert), then the profile."""
     s = get_settings()
     p = {
         "tz": s.agency_tz,
@@ -43,8 +43,8 @@ def rollup_dates(conn, dates: list[date], *, profile: bool = True) -> None:
             n = cur.rowcount
             cur.execute(sql["daily_coverage"], {**p, "d": d})
         log.info("rollup %s: %d route/band rows", d, n)
-    if profile:
-        end = max(dates)
+    if profile_end:
+        end = profile_end
         with transaction(conn) as cur:
             cur.execute("delete from stop_hour_profile")
             cur.execute(
@@ -73,7 +73,8 @@ def _rollup(args: argparse.Namespace) -> int:
     with connect("rollup") as conn:
         if args.dry_run:
             conn.execute("select 1")  # opens an outer transaction, so each date is a savepoint
-        rollup_dates(conn, dates)
+        # Always the latest window, so a backfill never replaces the profile with an old one.
+        rollup_dates(conn, dates, profile_end=max(last, _yesterday()))
         if args.dry_run:
             conn.rollback()
     return 0
