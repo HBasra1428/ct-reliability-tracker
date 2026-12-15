@@ -11,7 +11,11 @@ Commands (see each function's docstring):
     delays     join one snapshot to stop_times and print >= 10 real delays
     poll       poll the RT feed every N s (>= 30), saving raw .pb files + a CSV log
     analyze    characterise the polled snapshots (field presence, cadence, passed stops...)
-    storage    storage projection inputs (distinct trip-stops, scaling)
+    sched_per_day  scheduled trips / trip-stops per service date from the static calendar
+    obsfrac    share of scheduled trip-stops seen in the polled snapshots + feed look-ahead
+    s2         measure plan 4a S2 table sizes in local Postgres (PG_DSN, default localhost:5433)
+    projection retention table from the measured S2 sizes (args: obs_fraction bloat cap_mb)
+    storage, storage2   Calgary-era plan-0001 / S0-S3 sizing (superseded by s2)
     fixtures   pick 3-5 snapshots and build backend/tests/fixtures/gtfs-mini
 
 All scratch data (raw snapshots, the static zip) lives in $SPIKE_DIR, outside the repo.
@@ -533,8 +537,8 @@ def sched_ts(service_date: str, secs: int) -> datetime:
 
 
 def stu_pred(stu, sched: datetime | None):
-    """-> (predicted datetime | None, source) preferring arrival, then departure (time before delay)."""
-    for side in ("arrival", "departure"):
+    """-> (predicted datetime | None, source): departure first, arrival only if absent (findings §4 Q1); time before delay."""
+    for side in ("departure", "arrival"):
         if stu.HasField(side):
             sub = getattr(stu, side)
             if sub.time:

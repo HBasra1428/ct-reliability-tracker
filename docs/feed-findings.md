@@ -4,11 +4,13 @@ Agency switched from Calgary to ETS on 2026-12-14 (plan D8); this document is th
 
 **How to read the numbers.** Everything is **measured** unless labelled *estimate*. The RT capture is **one Monday evening: 2026-12-14, 00:09–00:54 UTC on 2026-12-15 = 18:09–18:54 local (PM peak into evening)**, 90 polls at 30 s. It covers 45 minutes of a single weekday and no after-midnight or morning period, so every "per day" figure that comes from RT is an extrapolation and says so. Static GTFS is the zip downloaded 2026-12-14 (feed_version `261126_1307`). Reproduce with `notebooks/spike.py` (see its docstring); scratch data lives outside the repo.
 
+**What is and isn't in git.** Committed: `notebooks/spike.py`, this document, 3 RT snapshots, `gtfs-mini`, the 502 body. **Not in git (scratch, `$SPIKE_DIR`, so not independently re-checkable from the repo):** the 90 polled snapshots behind §0, §3 and §5; the full Edmonton zip (pinned only by its sha256 `7705458b...deb0a`, feed_version `261126_1307`; the live URL serves newer versions); the Docker/Postgres sizing runs behind §6 (re-runnable with `spike.py s2` against any Postgres 16 given the zip). The delay-table snapshot `20261215T003839_1797295105.pb` (§3.5) is **not committed**, and 4 of its 14 trips (`34223808`, `34221984`, `34219394`, `34223508`) are not in `gtfs-mini` (the committed snapshots are from 00:13–00:14 UTC).
+
 ## 0. Numbers that most affect design
 
 | # | Number | Measured how | Consequence |
 |---|---|---|---|
-| 1 | **Scheduled trip-stops per service day: weekday 400,441 (12,840 trips), Sat 248,979 (7,175), Sun 211,606 (5,984); mean of the week 351,740.** The feed yields **95.6%** of them. | static × calendar_dates (`sched_per_day`); RT vs static for the poll window (`obsfrac`, trip-stops scheduled inside 18:09–18:54 on 2026-12-14) | `observation` ≈ 334k rows/day average (*estimate*, 0.95 × 351,740). 7.9% of trips with a stop in the window never appear in RT at all. |
+| 1 | **Scheduled trip-stops per service day: weekday 400,441 (12,840 trips), Sat 248,979 (7,175), Sun 211,606 (5,984); mean of the week 351,740.** The feed yields **95.6%** of them, **measured in one window only: Monday 2026-12-14 18:09–18:54 local (PM peak)**. | static × calendar_dates (`sched_per_day`); RT vs static for the poll window (`obsfrac`, trip-stops scheduled inside 18:09–18:54 on 2026-12-14) | `observation` ≈ 334k rows/day average (*estimate*: 0.95 × 351,740, so it inherits the single-window basis; Gate B re-measures it). 7.9% of trips with a stop in the window never appear in RT at all. |
 | 2 | **The prediction is in `departure`, not `arrival`.** 97.4% of stop updates carry `departure.time`, only 2.2% carry `arrival` (always the **last** stop of the trip). Every `time` comes with the feed's own `scheduled_time`. | field presence over 90 snapshots, 2,565,438 stop updates | Collector uses `departure.time` (arrival only when departure is absent, i.e. the final stop). See §4 Q1. |
 | 3 | **10–11% of trip updates have no `trip_id`/`start_date`/`route_id` on the trip descriptor**: the identity is in the experimental `trip.modified_trip.{affected_trip_id,start_date,start_time}`. And the **same trip appears in several entities** per snapshot (74 trip keys of ~770 in the last snapshot; entity ids are not unique). | presence + duplicate scan | The decoder must resolve `trip_id` from `modified_trip` and dedupe per `(start_date, trip_id)` within a snapshot. See §3.4. |
 | 4 | **Dedup ratio: 68.6× measured over the 44.5 min window at 30 s polling (34× at 60 s); ~120× is the steady-state *estimate* for a full day at 60 s.** | 2,565,438 stop updates ÷ 37,386 distinct `(start_date, trip_id, stop_sequence)` | The "~100×" resume number is defensible. The in-window figure is biased low (keys enter and leave the window). See §5. |
@@ -20,11 +22,11 @@ Agency switched from Calgary to ETS on 2026-12-14 (plan D8); this document is th
 `GET https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb`, UA `ct-reliability-tracker/0.1`, 20 s timeout. Measured 2026-12-15 00:09:03 UTC (Mon 18:09 local):
 
 - `HTTP 200`, `content-type: application/protocol-buffer`, 1,095,581 B, served via Cloudflare (`server: cloudflare`, `cf-cache-status: DYNAMIC`), ASP.NET origin. **No `Content-Encoding`** even with `Accept-Encoding: gzip`.
-- Header: `gtfs_realtime_version: 2.0`, `incrementality: FULL_DATASET` (all 90 snapshots), `timestamp` 1797293334 = 2026-12-15 00:08:54 UTC = Mon 2026-12-14 18:08:54 CST, **age 10 s** at fetch.
+- Header: `gtfs_realtime_version: 2.0`, `incrementality: FULL_DATASET` (all 90 snapshots), `timestamp` 1797293334 = 2026-12-15 00:08:54 UTC = Mon 2026-12-14 18:08:54 local (UTC−6), **age 10 s** at fetch.
 - **`ETag` and `Last-Modified` are sent** (`last-modified` = the header timestamp to the second). A conditional GET with `If-None-Match` + `If-Modified-Since` returned **304 with an empty body**. A bogus `If-Modified-Since` in 2037 returned 200 (the server compares the validators exactly), so conditional GET is usable but, since the content changes every 30 s, it only saves bandwidth when a poll lands inside the same 30 s refresh.
 - Fetch latency p50 311 ms, max 487 ms. 90/90 polls returned 200.
 - A `__cf_bm` Cloudflare cookie is set; it is not needed.
-- **Time zone note:** Python's `zoneinfo` (via the `tzdata` package) resolves `America/Edmonton` in December 2026 as **CST, UTC−6**. Computed scheduled timestamps agree with the feed's own `scheduled_time` (§3.5), so the `timeutil` rule is consistent with the agency, but don't hard-code −7.
+- **Time zone note:** Python's `zoneinfo` (via the `tzdata` package) (tzdata 2026f) resolves `America/Edmonton` in December 2026 as **permanent UTC−6** (the same tzdata still gives UTC−7 for January 2026, so the offset changed during 2026). Computed scheduled timestamps agree with the feed's own `scheduled_time` (§3.5), so the `timeutil` rule is consistent with the agency, but don't hard-code −7.
 
 ## 2. Static GTFS (task 2; downloaded 2026-12-14)
 
@@ -97,23 +99,23 @@ Agency switched from Calgary to ETS on 2026-12-14 (plan D8); this document is th
 - Recommendation for W3: resolve the trip key, **merge entities per `(start_date, trip_id)` and per `stop_sequence`, last snapshot wins; for conflicts between duplicate entities within one snapshot prefer the plain `trip_id` entity**, and count `modified_trip` entities and stop_id mismatches as separate reject reasons.
 
 ### 3.5 Delay table (task 3): 14 real delays, computed by hand
-Snapshot `20261215T003839_1797295105.pb` (header 2026-12-15 00:38:25 UTC = Mon 18:38:25 local). Scheduled = `local noon on trip.start_date − 12 h + stop_times.arrival_secs`, America/Edmonton; predicted = `departure.time` (`dep.time`); delay = predicted − scheduled. One row per trip, first stop with a joinable prediction.
+Snapshot `20261215T003839_1797295105.pb` (header 2026-12-15 00:38:25 UTC = Mon 18:38:25 local). Scheduled = `local noon on trip.start_date − 12 h + stop_times.arrival_secs`, America/Edmonton; predicted = `departure.time` (`dep.time`); delay = predicted − scheduled. One row per trip, first stop with a joinable prediction. **Rows marked † are already-passed stops** (predicted time earlier than the snapshot header 18:38:25): 008, both 056, 001B and 112. Trips `34223808`, `34221984`, `34219394`, `34223508` are not in `gtfs-mini`.
 
 | route | trip_id | seq | stop | scheduled (local) | predicted (local) | delay_secs |
 |---|---|---:|---|---|---|---:|
 | 729 | 34368718 | 1 | 4801 | 18:38:00 | 18:42:18 | +258 |
-| 008 | 34220681 | 34 | 1223 | 18:27:00 | 18:26:31 | −29 |
-| 056 | 34221755 | 2 | 5186 | 18:28:00 | 18:25:52 | −128 |
+| 008† | 34220681 | 34 | 1223 | 18:27:00 | 18:26:31 | −29 |
+| 056† | 34221755 | 2 | 5186 | 18:28:00 | 18:25:52 | −128 |
 | 500X | 34223808 | 1 | 3713 | 19:51:00 | 19:51:30 | +30 |
-| 056 | 34221752 | 34 | 4582 | 18:24:00 | 18:25:30 | +90 |
+| 056† | 34221752 | 34 | 4582 | 18:24:00 | 18:25:30 | +90 |
 | 004 | 34219994 | 1 | 2306 | 19:37:00 | 19:37:17 | +17 |
 | 103 | 34221962 | 1 | 1106 | 18:47:00 | 18:47:00 | 0 |
 | 103 | 34221984 | 1 | 6315 | 19:45:00 | 19:45:36 | +36 |
-| 001B | 34219358 | 5 | 11372 | 18:37:00 | 18:38:15 | +75 |
+| 001B† | 34219358 | 5 | 11372 | 18:37:00 | 18:38:15 | +75 |
 | 001A | 34219394 | 1 | 2301 | 19:08:00 | 19:08:26 | +26 |
 | 121 | 34223445 | 6 | 77695 | 18:27:00 | 18:39:00 | +720 |
 | 121 | 34223508 | 1 | 7106 | 18:59:00 | 18:59:41 | +41 |
-| 112 | 34222677 | 19 | 6166 | 18:31:00 | 18:33:40 | +160 |
+| 112† | 34222677 | 19 | 6166 | 18:31:00 | 18:33:40 | +160 |
 | 122 | 34223546 | 1 | 6304 | 18:43:00 | 18:43:50 | +50 |
 
 All plausible (−2 to +12 minutes). **The join is validated against the feed itself:** in the last snapshot my scheduled timestamp equals the feed's `scheduled_time` for **25,523 of 26,408 checked stops (96.6%)**; the 885 mismatches are the `modified_trip` stop_id mismatches above plus ~93 plain-trip stops that differ by 5 minutes (schedule changed after the zip, *not investigated further*).
@@ -192,7 +194,7 @@ Inputs: 351,740 scheduled trip-stops/day (mean of Mon 2026-12-14..Sun 2026-12-20
 
 Max raw days within 700 MB: **13.2 at launch, 11.5 with two schedule versions resident, 9.3 after a full year of (upper-bound) rollups**. With fillfactor 80 (97.2 B/row): 11.6 / 10.1 / 8.2. A timepoints-only observation set would allow ~96 days at launch.
 
-**Recommended `RETENTION_DAYS = 10`.** It is ≥ `TIMELINE_DAYS` + 1 = 8, fits at launch with a version swap in flight (637 MB), and stays under 700 MB for the first year if actual rollups are at most ~⅔ of the upper bound (the upper bound assumes every route has all six bands every day). 14 does not fit (736 MB). Do not raise it until Gate B measures real bloat. The cheapest next lever is `autovacuum_vacuum_scale_factor = 0.05` on `observation`; a fillfactor of 80 buys fewer dead tuples (2.7× vs 3.8× worst case) but costs 14% more space fresh.
+**Recommended `RETENTION_DAYS = 10`.** It is ≥ `TIMELINE_DAYS` + 1 = 8, fits at launch with a version swap in flight (637 MB), and stays under 700 MB for the first year if actual rollups are at most ~⅔ of the upper bound with one schedule version resident (about 38% if two are resident); the upper bound assumes every route has all six bands every day. 14 does not fit (736 MB). Do not raise it until Gate B measures real bloat. The cheapest next lever is `autovacuum_vacuum_scale_factor = 0.05` on `observation`; a fillfactor of 80 buys fewer dead tuples (2.7× vs 3.8× worst case) but costs 14% more space fresh.
 
 Caveats: observed fraction 0.95 comes from a 45 min PM-peak window only; the "+8%" of trips absent from RT would vary through the day. Bloat ×1.5, `stop_hour_profile` 58 MB and rollups are estimates/upper bounds. WAL and branch-history storage on Neon are not measured.
 

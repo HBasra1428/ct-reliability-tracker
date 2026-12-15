@@ -22,6 +22,9 @@ Invoke-Expression "$r fixtures <snapA.pb> <snapB.pb> <snapC.pb>"   # writes rt\s
 ```
 New captures will not be byte-identical (the feed is live); the fixtures in git are the reference.
 
+## Related measurements (not fixtures)
+Same script, other commands: `sched_per_day` (trips and trip-stops per service date), `obsfrac` (share of scheduled trip-stops seen), `s2` (S2 table sizes in a local Postgres 16, `PG_DSN`), `projection` (retention table). Results: `docs/feed-findings.md`.
+
 ## Check
 ```powershell
 uv run --with gtfs-realtime-bindings python -c "import glob; from google.transit import gtfs_realtime_pb2 as r; [print(f, len(m.entity)) for f in glob.glob('backend/tests/fixtures/rt/snap_*.pb') for m in [r.FeedMessage()] if not m.ParseFromString(open(f,'rb').read())]"
