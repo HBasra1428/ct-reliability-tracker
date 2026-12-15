@@ -1,0 +1,21 @@
+# Run from the folder holding this file and a .env (mode 600). Image: build it locally
+# (`docker compose build`, from backend/) or set COLLECTOR_IMAGE to a registry image.
+services:
+  collector:
+    image: ${COLLECTOR_IMAGE:-ctrt-collector:local}
+    build:
+      context: ../..
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+    restart: unless-stopped
+    env_file: .env
+    stop_grace_period: 60s
+    mem_limit: 400m
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "5"}
+  migrate:
+    image: ${COLLECTOR_IMAGE:-ctrt-collector:local}
+    profiles: [ops]
+    env_file: .env
+    command: [migrate]
