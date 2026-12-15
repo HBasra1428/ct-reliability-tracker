@@ -41,7 +41,7 @@ while ($true) {
     $script:Log = New-LogName; $log = $script:Log
     # cmd does the >> redirection: Start-Process can't append and can't merge stderr into stdout.
     $p = Start-Process -FilePath $env:ComSpec -PassThru -NoNewWindow -ArgumentList `
-        "/c", "`"`"$Uv`" run --frozen ctrt collect >> `"$log`" 2>&1`""
+        "/c", "`"`"$Uv`" run --frozen --no-sync ctrt collect >> `"$log`" 2>&1`""
     $null = $p.Handle   # without this, ExitCode is empty after a timed WaitForExit
     while (-not $p.WaitForExit(60000)) {
         if ((Get-Date -Format yyyyMMdd) -ne $lastClean) { Remove-OldLogs; $lastClean = Get-Date -Format yyyyMMdd }

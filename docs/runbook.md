@@ -71,7 +71,7 @@ Start-ScheduledTask ctrt-collector
 powershell -File C:\ctrt\app\backend\deploy\windows\stop-collector.ps1      # flush + exit, waits up to 90 s
 Get-ScheduledTask ctrt-collector | Get-ScheduledTaskInfo                    # LastRunTime, LastTaskResult
 Get-Content -Wait -Tail 50 (Get-ChildItem C:\ctrt\logs\collector-*.log | Sort LastWriteTime | Select -Last 1)
-cd C:\ctrt\app\backend; $env:HEARTBEAT_FILE='C:\ctrt\data\heartbeat'; C:\ctrt\bin\uv.exe run --frozen ctrt healthcheck
+cd C:\ctrt\app\backend; $env:HEARTBEAT_FILE='C:\ctrt\data\heartbeat'; C:\ctrt\bin\uv.exe run --frozen --no-sync ctrt healthcheck
 ```
 Each collector start writes a new log file `collector-YYYYMMDD-HHMMSS.log`; files older than 14 days are deleted. The task restarts the supervisor on failure; the
 supervisor restarts the collector 15 s after any non-zero exit (including watchdog exit 3). Kill test:
