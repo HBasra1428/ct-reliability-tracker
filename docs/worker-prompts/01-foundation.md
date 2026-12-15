@@ -38,7 +38,7 @@ Everything in the scaffold **except** W0's files (`notebooks/`, `docs/feed-findi
 
 8. **CI**: `.github/workflows/ci.yml` on push and PR. A `postgres:18` service container, `astral-sh/setup-uv`, `uv sync --frozen`, `ruff check`, `ruff format --check`, `pytest --cov=ctrt`. Path filter: backend changes only (W7 adds its own frontend job).
 
-9. **Repo hygiene**: `.gitignore` (Python, Node, `.env`, notebooks checkpoints, `*.zip`), `.editorconfig`, and a root `README.md` **stub** with the one-sentence pitch and the licence line verbatim: `Contains information licensed under the Open Government Licence – City of Calgary.` W8 writes the real README later.
+9. **Repo hygiene**: `.gitignore` (Python, Node, `.env`, notebooks checkpoints, `*.zip`), `.editorconfig`, and a root `README.md` **stub** with the one-sentence pitch and the licence line verbatim: `Contains information made available by the City of Edmonton under its Open Data Terms of Use. (W8 confirms the exact attribution wording the City asks for.)` W8 writes the real README later.
 
 10. **Cross-platform:** the collector may run on a Windows machine in production (plan §1). Keep `config`, `db`, `timeutil` and the runner OS-neutral (`pathlib`, no shell-outs). Make the `ci.yml` pytest job a matrix over `ubuntu-latest` and `windows-latest`. On Windows, skip the DB-backed tests if no Postgres service is available, and say so in the job log. Pure-Python tests, `timeutil` especially (Windows needs the `tzdata` package for `zoneinfo`; add it as a dependency), must run on both.
 

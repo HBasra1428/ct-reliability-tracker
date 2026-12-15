@@ -1,4 +1,4 @@
-# Calgary Transit reliability tracker: delivery plan
+# Edmonton Transit (ETS) reliability tracker: delivery plan
 
 Lead: you (with Claude as tech lead) · Source of truth: [`spec.md`](../spec.md) · Worker prompts: [`docs/worker-prompts/`](worker-prompts/)
 
@@ -19,6 +19,7 @@ The spec is solid. Reviewing it as the lead turned up six things that would hurt
 | D5 | **A per-minute `fetch_log` insert keeps Neon awake 24/7**, which defeats the 15-minute flush design. | Burns through the 100 CU-hour allowance anyway. | `fetch_log` rows are buffered in memory and written with the observations at each flush. A `flush_log` table records dedup ratios, which also gives you the "~100×" resume number. |
 | D6 | **The "last prediction before arrival" proxy can be stale.** If a trip drops out of the feed early, the stored "final" prediction for its later stops may have been made 40 minutes ahead. | Silent bias in delay. | `last_seen_at` = **feed header timestamp** of the last snapshot that carried that stop (not wall clock). The rollup excludes rows where `observed_arrival − last_seen_at > MAX_PRED_LEAD_SECS` (default 600) and reports how many it excluded. Raw rows are kept untouched. |
 | D7 | **$0 budget: no paid always-on host.** The spec puts the collector and a FastAPI server on Fly.io, which is no longer free. | A recurring bill, which you've ruled out. | **There is no API server.** The spec already says the API "never aggregates at request time" and every dashboard number is precomputed nightly, so the nightly job **exports the API as static JSON files** (§5) and deploys them to GitHub Pages together with the frontend. The only always-on process is the collector, which is **outbound-only** (it polls the feed, writes to Neon, and accepts no inbound connections). It therefore runs on any free machine with no domain, TLS, CORS or open ports to manage. |
+| D8 | **Agency switched from Calgary Transit to Edmonton Transit Service (ETS), 2026-12-14.** Calgary's realtime feed returned 502 "Connection timed out" from every network for over 20 hours, and the lead's home internet can't reach the City of Calgary's server at all. | Every "Calgary" in `spec.md` reads as ETS. | Feed `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb` (live, reachable from home, no hotspot). Schedule `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip`. Same `AGENCY_TZ` (America/Edmonton). Licence: City of Edmonton Open Data Terms of Use (v2.1), contact ets-gtfs@edmonton.ca. The pipeline code is unchanged: only the defaults changed. **Every measured number in this plan that came from Calgary (D1 volume, §4a sizes, `RETENTION_DAYS = 10`, the `2026SE-`/`2026DE-` period notes, route_id suffixes) is provisional until W0 re-measures on Edmonton.** First quick look (Sunday night): 332 trips, 60 routes, 13,839 stop updates, all with `stop_sequence`; arrival time/delay present on only ~400 of them, so departure times are likely the main signal. |
 
 Smaller decisions:
 - **Hour bands:** six bands, not 24, for the indefinitely-kept route rollup (storage). The stop drill-down keeps true hourly resolution in a fixed-size rolling profile table.
@@ -98,8 +99,8 @@ ct-reliability-tracker/
 | Var | Default | Used by |
 |---|---|---|
 | `DATABASE_URL` | none | all (direct, non-pooled: needed for `COPY` and temp tables) |
-| `FEED_URL` | `http://transitdata.calgary.ca/ctransit/tripupdates.pb` | W3 |
-| `SCHEDULE_URL` | `https://data.calgary.ca/download/npk7-z3bj/application%2Fzip` | W2 |
+| `FEED_URL` | `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb` | W3 |
+| `SCHEDULE_URL` | `https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip` | W2 |
 | `AGENCY_TZ` | `America/Edmonton` | all |
 | `POLL_SECONDS` / `FLUSH_SECONDS` | `60` / `900` | W3 |
 | `HTTP_TIMEOUT_SECONDS` | `20` | W2, W3 |
@@ -169,7 +170,7 @@ create table trip_cancellation (
   primary key (service_date, trip_idx)
 );
 
--- Routes are grouped by their public route number: Calgary's route_id carries a per-schedule-period suffix.
+-- Routes are grouped by their public route number (Calgary's route_id carried a per-schedule-period suffix; W0 checks Edmonton).
 alter table route_daily_rollup rename column route_id to route_key;   -- = route.short_name (fallback route_id)
 alter table route_daily_rollup alter column delay_hist type smallint[];  -- rollup fails loudly if a bin > 32767
 ```
@@ -411,7 +412,7 @@ Every prompt ends with this report format:
 
 **Gate B: data is real** (after W2 + W3, run the collector locally against Neon `dev` for 24 h)
 - [ ] `ctrt report` shows: rows/day, dedup ratio (`raw_updates / upserted`), share of `n_updates = 1`, unmatched %, delay distribution (p5/p50/p95), after-midnight trips with sane delays (no ±24 h outliers), cancellations count.
-- [ ] Spot-check 3 trips against the official Calgary Transit schedule (importer) and 3 observations against the live app (collector).
+- [ ] Spot-check 3 trips against the official ETS schedule (importer) and 3 observations against the live app (collector).
 - [ ] Compute hours used on Neon during the 24 h: about 2 CU-h/day or less is on track.
 - [ ] Expect to find at least one bug here. Fix it before deploying.
 

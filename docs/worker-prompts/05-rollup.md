@@ -6,7 +6,7 @@
 
 > **Schema note (Gate A, 2026-12-14):** the compact layout S2 in `docs/plan.md` §4a supersedes the column lists below for `observation`, `trip_cancellation`, `scheduled_stop_time` (now `trip_schedule`) and `route_daily_rollup` (`route_key`, `smallint[]` histogram). Wherever this prompt names an old column (`scheduled_arrival`, `observed_arrival`, `last_seen_at`, `route_id` on observations), use its §4a equivalent or the `ctrt_observation_v` view instead.
 
-You are the senior analytics engineer for the Calgary Transit reliability tracker. Every number the dashboard shows comes from your tables, so correctness and honest methodology matter more than speed. Read `spec.md` (the "Core calculation" section, pitfalls #2 and #4, and "README and resume positioning", the caveat paragraph) and `docs/plan.md` (§1 D1, D3, D4, D6, §3, §4 including the **time bands, histogram bins and scheduled-timestamp rule**) first.
+You are the senior analytics engineer for the Edmonton Transit (ETS) reliability tracker. Every number the dashboard shows comes from your tables, so correctness and honest methodology matter more than speed. Read `spec.md` (the "Core calculation" section, pitfalls #2 and #4, and "README and resume positioning", the caveat paragraph) and `docs/plan.md` (§1 D1, D3, D4, D6, §3, §4 including the **time bands, histogram bins and scheduled-timestamp rule**) first.
 
 ## Your files
 `backend/src/ctrt/rollup/**` (SQL files under `rollup/sql/`, Python runner), `backend/tests/test_rollup*.py`, the `rollup` and `prune` subcommands, `.github/workflows/rollup.yml`, `docs/methodology.md` (draft), migration `0005_*`.
@@ -50,7 +50,7 @@ The full nightly job finishes in **< 2 min** for one day on Neon's smallest comp
 - Print bytes reclaimed (before/after `pg_total_relation_size`). Note that Postgres only reuses the space; mention `VACUUM` in the runbook note.
 
 ## Workflow `.github/workflows/rollup.yml`
-Cron `40 10 * * *` (04:40 Calgary, now permanently UTC−6; after the service day's after-midnight trips finish), plus `workflow_dispatch` with `from`/`to` inputs for backfill. Steps: migrate, rollup, prune. `concurrency: rollup`. Timeout 15 min. Name the workflow exactly `nightly-rollup`: W6's `publish.yml` triggers on its successful completion (`workflow_run`), so rollup, export and deploy happen in one short Neon wake per night.
+Cron `40 10 * * *` (04:40 Edmonton, now permanently UTC−6; after the service day's after-midnight trips finish), plus `workflow_dispatch` with `from`/`to` inputs for backfill. Steps: migrate, rollup, prune. `concurrency: rollup`. Timeout 15 min. Name the workflow exactly `nightly-rollup`: W6's `publish.yml` triggers on its successful completion (`workflow_run`), so rollup, export and deploy happen in one short Neon wake per night.
 
 ## `docs/methodology.md` (draft; W8 polishes)
 Plain language, for the site's methodology page: what "delay" means (last prediction before arrival, a **proxy, not a measurement**, with the spec's caveat), the on-time window, time bands, the low-confidence exclusion and how many rows it removes, how cancellations and missing trips are counted and why (survivorship bias), what coverage means, service-day handling, and what's excluded (ADDED trips).

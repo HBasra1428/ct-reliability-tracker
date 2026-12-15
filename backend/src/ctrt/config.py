@@ -20,8 +20,8 @@ class Settings(BaseSettings):
 
     # Env var names are these field names, case-insensitive (DATABASE_URL, FEED_URL, ...).
     database_url: str | None = None
-    feed_url: str = "http://transitdata.calgary.ca/ctransit/tripupdates.pb"
-    schedule_url: str = "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
+    feed_url: str = "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb"
+    schedule_url: str = "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip"
     agency_tz: str = "America/Edmonton"
     poll_seconds: int = 60
     flush_seconds: int = 900

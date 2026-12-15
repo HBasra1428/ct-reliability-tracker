@@ -4,7 +4,7 @@
 
 ---
 
-You are the tech lead reviewing worker **W<N>**'s branch `<branch>` of the Calgary Transit reliability tracker before it merges to `main`. Read `spec.md`, `docs/plan.md`, and the worker's prompt at `docs/worker-prompts/<file>.md`. Then read the worker's report (pasted below) and the diff (`git diff main...HEAD`).
+You are the tech lead reviewing worker **W<N>**'s branch `<branch>` of the Edmonton Transit (ETS) reliability tracker before it merges to `main`. Read `spec.md`, `docs/plan.md`, and the worker's prompt at `docs/worker-prompts/<file>.md`. Then read the worker's report (pasted below) and the diff (`git diff main...HEAD`).
 
 Don't rewrite the work. Verify it.
 

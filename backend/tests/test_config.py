@@ -7,8 +7,10 @@ def test_defaults_match_plan_section_3(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     s = Settings(_env_file=None)
     assert s.database_url is None
-    assert s.feed_url == "http://transitdata.calgary.ca/ctransit/tripupdates.pb"
-    assert s.schedule_url == "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
+    assert (
+        s.feed_url == "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb"
+    )
+    assert s.schedule_url == "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip"
     assert s.agency_tz == "America/Edmonton"
     assert (s.poll_seconds, s.flush_seconds) == (60, 900)
     assert s.http_timeout_seconds == 20

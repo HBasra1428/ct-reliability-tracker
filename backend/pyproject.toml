@@ -1,7 +1,7 @@
 [project]
 name = "ctrt"
 version = "0.1.0"
-description = "Calgary Transit reliability tracker: GTFS-Realtime collector, rollups and static export."
+description = "Edmonton Transit (ETS) reliability tracker: GTFS-Realtime collector, rollups and static export."
 requires-python = ">=3.12"
 dependencies = [
     "psycopg[binary]>=3.2",

@@ -47,7 +47,9 @@ def _stub(owner: str):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="ctrt", description="Calgary Transit reliability tracker")
+    parser = argparse.ArgumentParser(
+        prog="ctrt", description="Edmonton Transit (ETS) reliability tracker"
+    )
     subparsers = parser.add_subparsers(dest="command", metavar="<command>", required=True)
     for name in MODULES:
         try:
