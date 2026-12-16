@@ -16,15 +16,17 @@ export default function Methodology() {
       <h2>Time bands and service days</h2>
       <p>Arrivals are grouped by their scheduled time in Edmonton local time:</p>
       <ul>{(meta?.time_bands ?? []).map((b) => <li key={b.id}>{b.label}: {fmtBandTime(b.start)}–{fmtBandTime(b.end)}</li>)}</ul>
-      <p>A service day can run past midnight, so a 00:25 trip belongs to the previous day’s schedule. After-midnight hours are labelled “(after midnight)”. Weekday and weekend are split because service differs.</p>
+      <p>A service day can run past midnight, so a 00:25 trip belongs to the previous day’s schedule. After-midnight hours are labelled “(after midnight)”. Weekday and weekend are split because service differs; public holidays count as weekdays.</p>
       <h2>Cancellations and missing trips</h2>
       <p>A <b>cancelled</b> trip was scheduled and the feed explicitly marked it cancelled. A <b>missing</b> trip was scheduled but never appeared in the feed and was not cancelled: it could be a feed problem or a gap in our collection. Both rates are shown separately and are not counted as late.</p>
       <h2>Coverage</h2>
       <p>The collector is a single program and sometimes goes down. Coverage is the share of the period with working feed fetches. Below 95% we say so on the page, and days with gaps are greyed on charts. A low-coverage day shows missing data, not good service.</p>
+      <h2>Retention</h2>
+      <p>Raw per-stop observations are kept for {meta?.retention_days ?? 10} days and only after that day has been rolled up. Daily rollups (counts and a delay histogram) are kept indefinitely, so longer-range percentiles are merged from histograms and are accurate to one minute.</p>
       <h2>Small numbers</h2>
       <p>Every figure shows its sample size (<i>n</i>). Hours or time slots with no observations show “no data” or “not enough data”, never 0. Routes with very few observations in a month aren’t ranked on the leaderboard.</p>
       <h2>Data and licence</h2>
-      <p>Contains information made available by the City of Edmonton under its Open Data Terms of Use. This is an independent project, not affiliated with the City of Edmonton or ETS.</p>
+      <p>Contains information licensed under the <a href="https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/" target="_blank" rel="noreferrer">Open Government Licence – City of Edmonton</a>. This is an independent project, not affiliated with the City of Edmonton or ETS.</p>
     </article>
   )
 }

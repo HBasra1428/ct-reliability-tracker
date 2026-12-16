@@ -1,4 +1,6 @@
-# Methodology (draft; W8 polishes)
+# Methodology
+
+The site's Methodology page (`frontend/src/views/Methodology.tsx`) says the same thing; keep the two in step.
 
 ## What "delay" means
 Edmonton Transit publishes **predicted** arrival times, not confirmed ones. For every stop of every trip we keep the
@@ -12,8 +14,9 @@ A stop counts as on time when the delay is from 60 seconds early to 5 minutes la
 Histograms use 1-minute bins, so the window can be changed later without re-collecting.
 
 ## Time bands
-By the stop's **scheduled** time, in service-day hours: early 04-07, AM peak 07-09, midday 09-15, PM peak 15-18,
-evening 18-22, night 22-04 (including 24:00-28:00 trips after midnight).
+By the stop's **scheduled** time, in service-day hours: Early 04:00-07:00, AM peak 07:00-09:00, Midday 09:00-15:00,
+PM peak 15:00-18:00, Evening 18:00-22:00, Night 22:00-28:00 (the after-midnight hours of the same service day).
+Weekday and weekend are reported separately; public holidays count as weekdays (not special-cased).
 
 ## Service days
 A trip leaving at 00:40 on Saturday night belongs to Friday's service day, at 24:40. Service days start at midnight
@@ -36,7 +39,7 @@ that are not in the timetable (ADDED) are not included.
 ## Coverage
 Our collector can be down. `coverage` is the share of minutes in the band (and, per day, in 04:00-04:00) in which at
 least one poll of the feed succeeded. A trip that is missing while coverage is low is a gap in **our** data, not
-a cancellation.
+a cancellation. The site shows a warning when coverage is below 95%.
 
 ## Retention
 Raw observations are kept `RETENTION_DAYS` (10) and only after the day has been rolled up. Rollups keep counts and a
@@ -64,3 +67,6 @@ select route_key, round(100 * ontime_ignoring_cancels) as pct_ignoring, round(10
        rank() over (order by ontime_counting_cancels)  as worst_rank_counting
 from r order by worst_rank_counting limit 10;
 ```
+
+## Data and licence
+Contains information licensed under the [Open Government Licence – City of Edmonton](https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/). Independent project, not affiliated with the City of Edmonton or ETS.

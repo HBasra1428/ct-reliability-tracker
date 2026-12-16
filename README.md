@@ -1,11 +1,77 @@
-# Edmonton Transit (ETS) reliability tracker
+# ETS Reliability Tracker
 
-Is this route always late, or just late today? This project archives Edmonton Transit Service's GTFS-Realtime feed and publishes historical on-time performance, which the official app does not show.
+[![ci](https://github.com/hbasra1428/ct-reliability-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/hbasra1428/ct-reliability-tracker/actions/workflows/ci.yml)
+[![publish](https://github.com/hbasra1428/ct-reliability-tracker/actions/workflows/publish.yml/badge.svg)](https://github.com/hbasra1428/ct-reliability-tracker/actions/workflows/publish.yml)
 
-*(Stub. The full README is written in a later wave. See [`spec.md`](spec.md) and [`docs/plan.md`](docs/plan.md).)*
+Is this Edmonton bus route always late, or just late today? Live apps show the next arrival; this archives Edmonton Transit Service's realtime feed every minute and publishes how each route has actually performed over time.
 
-The project was first built for Calgary Transit. It switched to Edmonton on 2026-12-14 after Calgary's realtime feed went down for more than a day. The pipeline is agency-neutral: the feed, schedule and time zone are settings (`FEED_URL`, `SCHEDULE_URL`, `AGENCY_TZ`).
+**Live: https://hbasra1428.github.io/ct-reliability-tracker/**. The data is also browsable as static JSON under [`/data/`](https://hbasra1428.github.io/ct-reliability-tracker/data/meta.json), with JSON Schemas in `/data/schema/`.
 
-Backend setup and tests: [`backend/README.md`](backend/README.md).
+![Route scorecard for route 008](docs/screenshots/route-scorecard.png)
+![Delay along one trip](docs/screenshots/trip-timeline.png)
 
-Contains information made available by the City of Edmonton under its Open Data Terms of Use. *(Exact attribution wording to be confirmed in W8.)*
+*Screenshots from the live site at 1440 px, taken 2026-12-15 when the collector had about one day of data, so most cells are empty and coverage is low (the site says so on the page).* <!-- TODO: replace with fresh shots (and a short GIF under 5 MB) after a week of data -->
+
+## Architecture
+
+Two feeds in: ETS's GTFS-Realtime trip updates and its static GTFS schedule. One outbound-only collector, running 24/7 as a Task Scheduler task on the maintainer's own Windows PC (Docker/compose for Linux), de-duplicates in memory and flushes to Neon Postgres every 15 minutes; GitHub Actions does the weekly schedule import and the nightly rollup + static JSON export, and GitHub Pages serves the React frontend and the JSON "API" from one origin.
+
+```mermaid
+flowchart LR
+  RT["ETS GTFS-Realtime"] -->|every 60 s| C["Collector<br/>(own Windows PC)"]
+  ST["ETS static GTFS"] -->|weekly| GA["GitHub Actions<br/>import, rollup, export"]
+  C -->|flush every 15 min| DB[("Neon Postgres")]
+  GA <--> DB
+  GA --> GP["GitHub Pages<br/>site + /data/*.json"]
+```
+
+There is no API server: nothing is aggregated at request time, so the API was precomputed all the way down to files. The project runs at $0/month. More: [docs/architecture.md](docs/architecture.md).
+
+## What was hard
+
+**One row per trip-stop, not per snapshot.** The feed is a full dataset every 30 s, so one trip-stop appears in hundreds of snapshots. The collector keeps the latest prediction in memory and upserts on `(service_date, trip, stop_sequence)`. Measured on a real 45-minute capture: 2,565,438 stop updates collapsed to 37,386 distinct trip-stops (68.6× at 30 s polling, about 34× at 60 s; a full day is estimated near 100×, [feed-findings §5](docs/feed-findings.md)). Production figure: TODO(number: `sum(raw_updates)::float / sum(upserted)` over `flush_log`).
+
+**Service days are not calendar days.** GTFS times run past 24:00, so a 00:40 Saturday trip belongs to Friday's service day at 24:40; read as a clock time it is a day off. In ETS's schedule 90,831 stop times (2,603 trips) are at or past 24:00, up to hour 28. The service date comes from the feed's own trip descriptor, and scheduled time is local noon minus 12 h plus the offset, which stays right on 23/25-hour days. How it showed up in the 24 h review: TODO(number: after-midnight trips' delay distribution before/after the fix, from the Gate B report).
+
+**Survivorship bias.** A cancelled trip produces no delays, so a route that cancels its worst runs would look more punctual. The rollup counts scheduled, observed, cancelled and missing trips separately and the site shows cancel and missing rates beside on-time %. Effect on the leaderboard: TODO(number: ranking with vs without cancellations, the query at the end of [docs/methodology.md](docs/methodology.md), once a month of data exists).
+
+Smaller scars: ETS carries predictions in `departure`, not `arrival` (97.4% of stop updates vs 2.2%), and 11.3% of trip updates hide their trip id inside an experimental `modified_trip` field. The project began on Calgary Transit and moved to ETS on 2026-12-14 when Calgary's realtime feed went down for over a day. A free cloud host was tried and dropped for a PC that is already on. On the first day ETS's server was down 18:00-21:00 UTC (connect timeouts, then HTTP 522); the collector backed off and recovered unattended.
+
+As of 2026-12-15 (production, about 21 hours after collection began at 03:10 UTC): 322,083 observations stored; 1,155 fetches, 122 failed (almost all that ETS outage); 67 flushes, 0 failed; 237 routes with rollups; database 116.5 MB of the 1 GB free tier. A reboot test lost about 2 minutes of data with the shutdown-flush script (6.1 minutes before it).
+
+## The caveat
+
+Delays are the agency's **final prediction before arrival**, not confirmed actuals: the feed carries predictions, not measured arrivals. It is a common, legitimate proxy and it is close to the truth when the last prediction was made near the stop. Predictions made more than 10 minutes before arrival are flagged low confidence and left out of the statistics (counts shown beside every number). On time means −1 to +5 minutes of schedule. Full rules: [docs/methodology.md](docs/methodology.md), mirrored on the site's Methodology page.
+
+## Data source and licence
+
+Schedule and realtime data: City of Edmonton / Edmonton Transit Service open data ([data.edmonton.ca](https://data.edmonton.ca/)).
+
+Contains information licensed under the [Open Government Licence – City of Edmonton](https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/).
+
+Independent project, not affiliated with the City of Edmonton or ETS.
+
+## Setup
+
+Needs [uv](https://docs.astral.sh/uv/), Node 22+, and a Postgres 18 (a free Neon branch or `docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18`).
+
+```bash
+cd backend
+uv sync
+cp .env.example .env          # set DATABASE_URL (direct, non-pooled)
+uv run ctrt migrate
+uv run ctrt import-schedule   # downloads the ETS static zip
+uv run ctrt collect           # polls every 60 s, flushes every 15 min; Ctrl-C to flush and stop
+uv run ctrt rollup            # after a day of data
+uv run ctrt export --out ../frontend/dist/data
+```
+
+Frontend (works against committed fixture data, no backend needed):
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Tests: `uv run pytest` and `npm test`. Production install, upgrades and monitoring: [docs/runbook.md](docs/runbook.md). Backend details: [backend/README.md](backend/README.md). Design contracts: [docs/plan.md](docs/plan.md).
