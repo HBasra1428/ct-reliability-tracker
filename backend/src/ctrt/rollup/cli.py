@@ -47,6 +47,15 @@ def rollup_dates(conn, dates: list[date], *, profile_end: date | None = None) ->
             ).fetchone()[0]:
                 cur.execute(sql["route_daily"], {**p, "d": d})
                 n = cur.rowcount
+            elif not cur.execute(  # any fetch before this service day ended (04:00 local next day)?
+                "select 1 from fetch_log where fetched_at < (%(d)s::date + time '12:00')"
+                " at time zone %(tz)s + interval '16 hours' limit 1",
+                {**p, "d": d},
+            ).fetchone():
+                # Before the first fetch ever: not an outage, so no 0% coverage day either.
+                # shortcut: fetch_log is pruned with retention, so re-rolling a long-past full-day
+                # outage would drop its 0% row too; keep a first-fetch date if backfills matter.
+                cur.execute("delete from daily_coverage where service_date = %s", (d,))
         log.info("rollup %s: %d route/band rows", d, n)
     if profile_end:
         end = profile_end

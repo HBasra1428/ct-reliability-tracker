@@ -272,8 +272,12 @@ def test_zero_poll_date_gets_no_rollup_rows_and_old_ones_are_removed(db, sched):
         "trips_cancelled, coverage) values (%s, 'A', 1, 0, 0, 0, 0, 0, 0, %s, 4, 0, 0, 0)",
         (D, [0] * 42),
     )
-    rollup_dates(db, [D])  # no fetch_log rows: nothing polled that day
+    rollup_dates(db, [D])  # no fetch_log rows at all: collection hadn't started
     assert rollup_rows(db) == []
-    assert db.execute(
-        "select coverage, ok_polls from daily_coverage where service_date = %s", (D,)
-    ).fetchone() == (0, 0)
+    cov = "select coverage, ok_polls from daily_coverage where service_date = %s"
+    assert db.execute(cov, (D,)).fetchone() is None  # before collection: no fake 0% day
+
+    db.execute("insert into fetch_log (fetched_at, ok) values (%s::date - 3, true)", (D,))
+    rollup_dates(db, [D])  # collector ran before D, then nothing on D: a real outage
+    assert rollup_rows(db) == []
+    assert db.execute(cov, (D,)).fetchone() == (0, 0)
