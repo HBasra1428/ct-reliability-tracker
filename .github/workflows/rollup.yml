@@ -2,7 +2,7 @@ name: nightly-rollup # publish.yml triggers on this exact name
 
 on:
   schedule:
-    - cron: "40 10 * * *" # 04:40 Edmonton (UTC-6): after the service day's after-midnight trips end
+    - cron: "40 10,18 * * *" # 04:40 Edmonton (UTC-6), after the after-midnight trips end; 12:40 is a backup because GitHub starts scheduled runs hours late or skips them. Re-running is idempotent.
   workflow_dispatch:
     inputs:
       from:

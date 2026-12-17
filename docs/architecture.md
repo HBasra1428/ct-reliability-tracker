@@ -11,7 +11,7 @@ flowchart LR
   end
   C -->|flush every 15 min| DB[("Neon Postgres<br/>free tier")]
   GA1["Actions: import-schedule<br/>weekly"] --> DB
-  DB --> GA2["Actions: nightly-rollup<br/>04:40 Edmonton"]
+  DB --> GA2["Actions: nightly-rollup<br/>04:40 + 12:40 Edmonton"]
   GA2 --> DB
   GA2 -->|triggers| GA3["Actions: publish<br/>ctrt export + npm build"]
   DB --> GA3
