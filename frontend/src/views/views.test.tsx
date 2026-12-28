@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from '../App'
 import { mockFetch, renderAt } from '../test-utils'
 import { Home, isStale } from './Home'
@@ -87,4 +87,19 @@ test('says a route is not in the realtime feed when it was never seen on any day
   renderAt('/route/008', '/route/:routeId', <RouteView />)
   expect(await screen.findByText(/not in Edmonton Transit’s realtime feed/)).toBeInTheDocument()
   expect(screen.queryByText('Trips on a single day')).toBeNull()
+})
+
+test('search opens an exact route number, but leaves a vague word in the list', async () => {
+  window.location.hash = '#/'
+  render(<App />)
+  const box = await screen.findByLabelText(/Route number, stop name/)
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'century' } })
+  const first = (await screen.findAllByRole('link', { name: /Century Park/ }, { timeout: 3000 }))[0]
+  fireEvent.submit(box.closest('form')!)
+  expect(window.location.hash).toBe('#/')
+  expect(first).toHaveFocus()
+  fireEvent.change(box, { target: { value: '8' } })
+  fireEvent.submit(box.closest('form')!)
+  await waitFor(() => expect(window.location.hash).toBe('#/route/008'))
 })
