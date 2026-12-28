@@ -4,6 +4,8 @@ recomputed from the sums, never averaged."""
 from ctrt.export.models import Stats
 from ctrt.rollup.hist import merge, percentile
 
+MIN_COVERAGE = 0.95  # same line as the site's low-coverage warning
+
 
 def _p(hist, q) -> int | None:
     v = percentile(hist, q)
@@ -24,6 +26,10 @@ def stats(rows) -> Stats:
     hist = merge(r["delay_hist"] for r in rows)
     sched = s["trips_scheduled"]
     cov = sum(float(r["coverage"]) * r["trips_scheduled"] for r in rows)  # trip-weighted
+    # Trips unseen while our collector was down are not the agency's missing trips.
+    covered = [r for r in rows if float(r["coverage"]) >= MIN_COVERAGE]
+    covered_sched = sum(r["trips_scheduled"] for r in covered)
+    covered_seen = sum(r["trips_observed"] + r["trips_cancelled"] for r in covered)
     return Stats(
         n=s["n"],
         on_time_pct=_pct(s["n_on_time"], s["n"]),
@@ -35,7 +41,7 @@ def stats(rows) -> Stats:
         trips_observed=s["trips_observed"],
         trips_cancelled=s["trips_cancelled"],
         cancel_rate=_pct(s["trips_cancelled"], sched),
-        missing_rate=_pct(sched - s["trips_observed"] - s["trips_cancelled"], sched),
+        missing_rate=_pct(covered_sched - covered_seen, covered_sched),
         coverage=round(100 * cov / sched, 1) if sched else None,
         n_low_conf=s["n_low_conf"],
     )

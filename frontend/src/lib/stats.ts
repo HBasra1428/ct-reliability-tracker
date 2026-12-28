@@ -11,7 +11,7 @@ export function statsToTiles(s: Stats): Tile[] {
     t('p50', 'Median delay', fmtDelay(s.p50_delay_secs), 'Half of arrivals were later than this, half earlier. Minutes:seconds.'),
     t('p90', 'Slow-day delay (p90)', fmtDelay(s.p90_delay_secs), '1 arrival in 10 was this late or worse.'),
     t('cancel', 'Cancelled trips', fmtRate(s.cancel_rate), `${s.trips_cancelled} of ${s.trips_scheduled} scheduled trips were cancelled.`, s.cancel_rate == null),
-    t('missing', 'Missing trips', fmtRate(s.missing_rate), 'Scheduled, never cancelled, but never seen in the feed. May be a collector gap or a feed problem.', s.missing_rate == null),
+    t('missing', 'Missing trips', fmtRate(s.missing_rate), 'Scheduled, never cancelled, but never seen in the feed. Counts only time bands when our collector was running (95%+ coverage).', s.missing_rate == null),
   ]
 }
 export const isLowCoverage = (s: Stats) => s.coverage != null && s.coverage < 95

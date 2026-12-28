@@ -364,6 +364,7 @@ There is no API server (D7). `ctrt export` (W6) reads the rollup, profile and co
 
 **As built (W5–W7, 2026-12-15). The schemas in `backend/schema/` are the source of truth, and the frontend generates its types from them (`npm run gen:types`).**
 - **All rates are 0–100**, including `cancel_rate`, `missing_rate` and `coverage`. The rollup stores coverage as 0–1, and the export converts it.
+- **`missing_rate` uses only rollup rows with coverage ≥ 95%** (2026-12-28), so collector downtime isn't counted as missing trips. It is `null` when no row qualifies, and can't be recomputed from the `trips_*` counts, which cover every row.
 - **Route identity is `route_key`** (the short name). `routes.json` `route_id`, and the `route` field in leaderboard rows and trips files, are plain key strings; the frontend looks them up in `routes.json`.
 - **Routes with no rollup rows** are listed in `routes.json` with `last28: null` and have **no** `routes/{id}.json`.
 - **Nullable fields:** the meta dates and `schedule_version` (empty DB); `Stats.coverage`; the `coverage.json` gap fields; trip `first_scheduled_secs`; columnar `sched_secs`/`stop_id`.

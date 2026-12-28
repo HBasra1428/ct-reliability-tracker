@@ -54,8 +54,15 @@ def test_rates_come_from_sums_and_coverage_is_trip_weighted():
             trips_cancelled=2, coverage="0.5", delay_hist=h(b14=600)),
     ])  # fmt: skip
     assert (s.on_time_pct, s.early_pct, s.late_pct) == (85.0, 2.5, 12.5)
-    assert (s.cancel_rate, s.missing_rate) == (7.5, 20.0)  # 3/40 and 8/40: not averages of rows
+    assert s.cancel_rate == 7.5  # 3/40: not an average of rows
     assert s.coverage == 60.0  # (0.9*10 + 0.5*30) / 40
+
+
+def test_missing_rate_ignores_bands_the_collector_did_not_cover():
+    covered = row(trips_scheduled=20, trips_observed=17, trips_cancelled=1, coverage="0.95")
+    down = row(trips_scheduled=100, trips_observed=0, coverage="0.949")
+    assert stats([covered, down]).missing_rate == 10.0  # 2/20, not 102/120
+    assert stats([down]).missing_rate is None  # unknown, not 100% or 0%
 
 
 def test_empty_gives_nulls_not_zeros():
@@ -191,7 +198,7 @@ def test_route_file_and_routes_list(out):
     assert w["overall"] == {
         "n": 1200, "on_time_pct": 85.0, "early_pct": 2.5, "late_pct": 12.5,
         "p50_delay_secs": 180, "p90_delay_secs": 228, "trips_scheduled": 20, "trips_observed": 17,
-        "trips_cancelled": 2, "cancel_rate": 10.0, "missing_rate": 5.0, "coverage": 70.0,
+        "trips_cancelled": 2, "cancel_rate": 10.0, "missing_rate": None, "coverage": 70.0,
         "n_low_conf": 0,
     }  # fmt: skip
     assert [(d["day_type"], d["on_time_pct"]) for d in w["by_day_type"]] == [(0, 80.0), (1, 90.0)]

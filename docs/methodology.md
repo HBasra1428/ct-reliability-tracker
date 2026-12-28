@@ -39,7 +39,8 @@ that are not in the timetable (ADDED) are not included.
 ## Coverage
 Our collector can be down. `coverage` is the share of minutes in the band (and, per day, in 04:00-04:00) in which at
 least one poll of the feed succeeded. A trip that is missing while coverage is low is a gap in **our** data, not
-a cancellation. The site shows a warning when coverage is below 95%.
+a cancellation. The site shows a warning when coverage is below 95%. `missing_rate` therefore uses only date/route/band rows
+with coverage of at least 95%, and is empty when there are none. The trip counts and `cancel_rate` still cover every row.
 
 ## Retention
 Raw observations are kept `RETENTION_DAYS` (10) and only after the day has been rolled up. Rollups keep counts and a

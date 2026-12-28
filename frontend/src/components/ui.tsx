@@ -79,7 +79,7 @@ export function StatsNote({ s }: { s: Stats }) {
       </p>
       {isLowCoverage(s) && (
         <p role="note" className="rounded border border-amber-400 bg-amber-50 p-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-          Coverage is below 95%: the collector was down for part of this period, so some trips are missing. That is a gap in our data, not good service.
+          Coverage is below 95%: the collector was down for part of this period, so some trips were never seen. That is a gap in our data, not good service. The missing-trips rate leaves those hours out.
         </p>
       )}
     </div>
