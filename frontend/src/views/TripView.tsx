@@ -23,7 +23,7 @@ export default function TripView() {
   const pts = useMemo(() => (trip ? unpack(trip.stops).map((s, i) => ({ ...s, i: i + 1, name: name(s.stopId), mins: s.delay == null ? null : s.delay / 60 })) : []), [trip, names]) // eslint-disable-line react-hooks/exhaustive-deps
   const win = meta.data?.on_time_window
   const options = useMemo<Plot.PlotOptions>(() => ({
-    x: { label: 'Stop order →', tickFormat: 'd', ticks: Math.min(pts.length, 12) }, y: { label: 'Delay (min)', grid: true }, marginLeft: 44, height: 300,
+    x: { label: 'Stop order →', labelOffset: 40, tickFormat: 'd', ticks: Math.min(pts.length, 12) }, y: { label: 'Delay (min)', grid: true }, marginLeft: 44, marginBottom: 46, height: 320,
     marks: [
       Plot.rectY([{}], { y1: (win?.min_secs ?? -60) / 60, y2: (win?.max_secs ?? 300) / 60, fill: p.ontime, fillOpacity: 0.1 }),
       Plot.ruleY([0], { strokeOpacity: 0.5 }),
