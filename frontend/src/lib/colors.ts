@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
-// Validated with the dataviz validator (CVD ΔE ≥ 26): blue = service quality, orange = cancellations.
-const LIGHT = { blue: '#257de0', orange: '#f47230', band: '#257de0', muted: '#94a3b8' }
-const DARK = { blue: '#338ced', orange: '#e76624', band: '#338ced', muted: '#64748b' }
+// Chart copies of the tokens in index.css (Plot needs real values). Green = service, ink = cancellations.
+const LIGHT = { ontime: '#00694b', cancel: '#16191b', muted: '#9aa1a4' }
+const DARK = { ontime: '#1fa677', cancel: '#f3f4f1', muted: '#6d7578' }
 export type Palette = typeof LIGHT
 
 export function usePalette(): Palette {
@@ -18,9 +18,13 @@ export function usePalette(): Palette {
   return dark ? DARK : LIGHT
 }
 
-/** On-time % → cell colour: one blue hue, light → dark. Returns bg and a readable text colour. */
-export function heat(pct: number): { bg: string; fg: string } {
-  const t = Math.min(1, Math.max(0, (pct - 40) / 60))
-  const mix = (a: number, b: number) => Math.round(a + (b - a) * t)
-  return { bg: `rgb(${mix(219, 23)} ${mix(234, 78)} ${mix(254, 168)})`, fg: t > 0.75 ? '#ffffff' : '#0f172a' }
+const lum = (hex: string) => [0, 2, 4].reduce((a, i) => {
+  const c = parseInt(hex.slice(i, i + 2), 16) / 255
+  return a + (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i / 2]
+}, 0)
+/** A route's own colour with whichever of black or white reads better on it (WCAG contrast). */
+export function plate(color: string | null): { background: string; color: string } {
+  const c = color ?? '3A4144'
+  const l = lum(c)
+  return { background: `#${c}`, color: 1.05 / (l + 0.05) >= (l + 0.05) / (lum('16191B') + 0.05) ? '#ffffff' : '#16191b' }
 }

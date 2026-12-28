@@ -15,30 +15,30 @@ export function PlotFigure({ options, label }: { options: Plot.PlotOptions; labe
   }, [])
   useEffect(() => {
     if (!width) return
-    const fig = Plot.plot({ ...options, width, style: { background: 'transparent', fontSize: '12px' } })
+    const fig = Plot.plot({ ...options, width, style: { background: 'transparent', fontSize: '14px' } })
     ref.current!.replaceChildren(fig)
     return () => fig.remove()
   }, [options, width])
-  return <div ref={ref} role="img" aria-label={label} className="w-full text-slate-800 dark:text-slate-200" />
+  return <div ref={ref} role="img" aria-label={label} className="plot w-full" />
 }
 
 /** Chart + "view as table" toggle (accessibility: every chart has a table). */
 export function ChartCard({ title, caption, label, options, table }: { title: string; caption?: React.ReactNode; label: string; options: Plot.PlotOptions; table: { head: string[]; rows: (string | number)[][] } }) {
   const [asTable, setAsTable] = useState(false)
   return (
-    <section className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">{title}</h2>
-        <button onClick={() => setAsTable(!asTable)} aria-pressed={asTable} className="rounded border border-slate-300 px-2 py-0.5 text-xs dark:border-slate-700">
-          {asTable ? 'View as chart' : 'View as table'}
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-3xl sm:text-4xl">{title}</h2>
+        <button onClick={() => setAsTable(!asTable)} aria-pressed={asTable} className="h-11 font-bold underline decoration-2 underline-offset-4 hover:decoration-4">
+          {asTable ? 'Show the chart' : 'Show as a table'}
         </button>
       </div>
-      {caption && <p className="text-sm text-slate-600 dark:text-slate-400">{caption}</p>}
+      {caption && <p className="max-w-prose text-soft">{caption}</p>}
       {asTable ? (
-        <div className="max-h-72 overflow-auto">
-          <table className="w-full text-left text-sm tabular-nums">
-            <thead className="sticky top-0 bg-white dark:bg-slate-950"><tr>{table.head.map((h) => <th key={h} className="pr-3 font-medium">{h}</th>)}</tr></thead>
-            <tbody>{table.rows.map((r, i) => <tr key={i} className="border-t border-slate-200 dark:border-slate-800">{r.map((c, j) => <td key={j} className="pr-3 py-0.5">{c}</td>)}</tr>)}</tbody>
+        <div className="max-h-96 overflow-auto">
+          <table className="w-full text-left tabular-nums">
+            <thead className="sticky top-0 bg-ground"><tr>{table.head.map((h) => <th key={h} className="pr-4 pb-1 font-bold">{h}</th>)}</tr></thead>
+            <tbody>{table.rows.map((r, i) => <tr key={i} className="border-t border-line">{r.map((c, j) => <td key={j} className="py-1.5 pr-4">{c}</td>)}</tr>)}</tbody>
           </table>
         </div>
       ) : (

@@ -13,7 +13,7 @@ beforeEach(() => mockFetch())
 
 test('home shows leaderboard with n and cancellations', async () => {
   renderAt('/', '/', <Home />)
-  expect(await screen.findByText(/least reliable routes/)).toBeInTheDocument()
+  expect(await screen.findByText(/Least reliable routes/)).toBeInTheDocument()
   expect((await screen.findAllByText(/Southgate/, {}, { timeout: 3000 })).length).toBeGreaterThan(0)
   expect(screen.getByText(/Data since/)).toBeInTheDocument()
 })
@@ -76,7 +76,7 @@ test('trip older than timeline explains retention', async () => {
 })
 test('methodology states the caveat', async () => {
   renderAt('/methodology', '/methodology', <Methodology />)
-  expect(await screen.findByText(/prediction-proxy caveat/)).toBeInTheDocument()
+  expect(await screen.findByText(/Predictions stand in for arrivals/)).toBeInTheDocument()
 })
 
 test('says a route is not in the realtime feed when it was never seen on any day', async () => {

@@ -192,7 +192,7 @@ def test_meta_exact(out):
     assert m == {
         "data_start": "2026-12-12", "data_end": "2026-12-14", "last_rollup_date": "2026-12-14",
         "on_time_window": {"min_secs": -60, "max_secs": 300},
-        "time_bands": [{"id": 0, "label": "Early", "start": "04:00", "end": "07:00"},
+        "time_bands": [{"id": 0, "label": "Early morning", "start": "04:00", "end": "07:00"},
                        {"id": 1, "label": "AM peak", "start": "07:00", "end": "09:00"},
                        {"id": 2, "label": "Midday", "start": "09:00", "end": "15:00"},
                        {"id": 3, "label": "PM peak", "start": "15:00", "end": "18:00"},

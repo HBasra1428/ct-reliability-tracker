@@ -1,29 +1,29 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
 import type { Route, Stats } from '../data/contract'
 import { NotFound } from '../data/client'
-import type { Tile } from '../lib/stats'
 import { fmtInt, fmtRate, routeLabel } from '../lib/format'
-import { isLowCoverage } from '../lib/stats'
+import { isLowCoverage, per100, statsToTiles } from '../lib/stats'
+import { plate } from '../lib/colors'
 
 export const Skeleton = ({ h = 'h-24' }: { h?: string }) => (
-  <div role="status" aria-label="Loading" className={`${h} animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800`} />
+  <div role="status" aria-label="Loading" className={`${h} animate-pulse bg-alt`} />
 )
 
 export function ErrorState({ error, retry }: { error: Error; retry: () => void }) {
   return (
-    <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm dark:border-red-900 dark:bg-red-950">
-      <p className="font-medium">Couldn’t load this data.</p>
-      <p className="text-slate-600 dark:text-slate-400">{error.message}</p>
-      <button onClick={retry} className="mt-2 rounded border border-slate-400 px-3 py-1 hover:bg-white dark:hover:bg-slate-900">Retry</button>
+    <div role="alert" className="bg-alt p-5">
+      <p className="text-xl font-bold">This data didn’t load.</p>
+      <p className="text-soft">{error.message}</p>
+      <button onClick={retry} className="mt-3 h-11 bg-ink px-5 font-bold text-ground active:translate-y-px">Try again</button>
     </div>
   )
 }
 
-export const Empty = ({ children }: { children: ReactNode }) => (
-  <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-400">{children}</p>
-)
+export const Empty = ({ children }: { children: ReactNode }) => <p className="max-w-prose bg-alt p-5">{children}</p>
+
+/** A yellow service notice, as taped to a stop. */
+export const Notice = ({ children }: { children: ReactNode }) => <p role="note" className="max-w-prose bg-sign px-5 py-4 font-medium text-sign-ink">{children}</p>
 
 /** Loading / error / not-found / data states for one query. */
 export function Status<T>({ q, notFound, h, children }: { q: UseQueryResult<T>; notFound?: ReactNode; h?: string; children: (d: T) => ReactNode }) {
@@ -32,22 +32,19 @@ export function Status<T>({ q, notFound, h, children }: { q: UseQueryResult<T>; 
   return <>{children(q.data)}</>
 }
 
-export function RouteBadge({ route }: { route: Route }) {
-  const c = route.color
-  const dark = c ? [0, 2, 4].reduce((a, i) => a + parseInt(c.slice(i, i + 2), 16) * [0.299, 0.587, 0.114][i / 2], 0) < 150 : true
-  return (
-    <span className="inline-block min-w-12 rounded px-2 py-0.5 text-center text-sm font-bold" style={{ background: c ? `#${c}` : '#475569', color: dark ? '#fff' : '#0f172a' }}>
-      {routeLabel(route)}
-    </span>
-  )
-}
+/** The route number in the route's own colour. */
+export const Plate = ({ route, big = false }: { route: Route; big?: boolean }) => (
+  <span className={`inline-flex shrink-0 items-center justify-center rounded-xs font-black tabular-nums ${big ? 'h-16 min-w-20 px-4 text-4xl' : 'h-9 min-w-14 px-2 text-xl'}`} style={plate(route.color)}>
+    <span className="translate-y-[.06em]">{routeLabel(route)}</span>
+  </span>
+)
 
 export function Toggle<T extends string | number>({ value, options, onChange, label }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700">
+    <div role="group" aria-label={label} className="inline-flex border-2 border-ink">
       {options.map((o) => (
         <button key={o.v} aria-pressed={o.v === value} onClick={() => onChange(o.v)}
-          className={`px-3 py-1.5 text-sm ${o.v === value ? 'bg-blue-700 font-medium text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
+          className={`h-11 px-4 font-bold ${o.v === value ? 'bg-ink text-ground' : 'hover:bg-alt'}`}>
           {o.label}
         </button>
       ))}
@@ -55,42 +52,79 @@ export function Toggle<T extends string | number>({ value, options, onChange, la
   )
 }
 
-export function Tiles({ tiles }: { tiles: Tile[] }) {
+const PARTS = [
+  { k: 'early', label: 'early', box: 'bg-early', text: 'text-on-early' },
+  { k: 'on', label: 'on time', box: 'bg-ontime', text: 'text-on-ontime' },
+  { k: 'late', label: 'late', box: 'bg-late', text: 'text-on-late' },
+] as const
+type Split = Pick<Stats, 'on_time_pct' | 'late_pct'>
+const say = (p: { early: number; on: number; late: number }) => `Out of 100 arrivals: ${p.early} early, ${p.on} on time, ${p.late} late`
+
+/** One square per arrival in 100, with the three counts. The site's main picture. */
+export function Hundred({ s }: { s: Split }) {
+  const p = per100(s)
+  if (!p) return null
+  const cells = PARTS.flatMap((x) => Array.from({ length: p[x.k] }, () => x.box))
   return (
-    <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
-      {tiles.map((t) => (
-        <div key={t.key} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-          <dt className="text-sm text-slate-600 dark:text-slate-400">{t.label}</dt>
-          <dd className={`text-2xl font-semibold tabular-nums ${t.empty ? 'text-slate-500 dark:text-slate-400' : ''}`}>{t.value}</dd>
-          <dd className="mt-1 text-xs text-slate-600 dark:text-slate-400">{t.empty && t.value === 'n/a' ? 'No data for this period.' : t.help}</dd>
+    <div>
+      <div className="hundred" role="img" aria-label={say(p)}>{cells.map((c, i) => <i key={i} className={c} style={{ '--i': i } as CSSProperties} />)}</div>
+      <dl className="mt-5 grid grid-cols-3 gap-3" aria-hidden="true">
+        {PARTS.map((x) => (
+          <div key={x.k} className="flex flex-col">
+            <dt className="order-2 flex items-center gap-2 font-bold"><span className={`size-3.5 ${x.box}`} />{x.label}</dt>
+            <dd className="text-5xl leading-none font-black tabular-nums sm:text-6xl">{p[x.k]}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
+/** The same split as a single bar, for lists. The on-time share carries its number. */
+export function Strip({ s, tall = false }: { s: Split; tall?: boolean }) {
+  const p = per100(s)
+  if (!p) return null
+  return (
+    <span role="img" aria-label={say(p)} className={`flex w-full gap-0.5 ${tall ? 'h-9' : 'h-6'}`}>
+      {PARTS.map((x) => p[x.k] > 0 && (
+        <span key={x.k} className={`flex items-center overflow-hidden px-1.5 font-bold tabular-nums ${x.box} ${x.text} ${tall ? 'text-lg' : 'text-sm'}`} style={{ width: `${p[x.k]}%` }}>
+          {p[x.k] >= 12 && <span className="translate-y-[.06em]">{p[x.k]}</span>}
+        </span>
+      ))}
+    </span>
+  )
+}
+export const StripKey = () => (
+  <p className="flex flex-wrap gap-x-5 gap-y-1 font-bold"><span className="w-full sm:w-auto">Out of 100 arrivals:</span>{PARTS.map((x) => <span key={x.k} className="flex items-center gap-2"><span className={`size-3.5 ${x.box}`} />{x.label}</span>)}</p>
+)
+
+/** The remaining figures, set like a fares table. On time is left out: the squares already say it. */
+export function Figures({ s }: { s: Stats }) {
+  return (
+    <dl className="border-t-4 border-ink">
+      {statsToTiles(s).filter((t) => t.key !== 'on_time').map((t) => (
+        <div key={t.key} className="grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b border-line py-4">
+          <dt className="text-xl font-bold">{t.label}</dt>
+          <dd className={`text-3xl font-black tabular-nums ${t.empty ? 'text-soft' : ''}`}>{t.value}</dd>
+          <dd className="col-span-2 max-w-prose text-soft">{t.empty && t.value === 'n/a' ? 'No data for this period.' : t.help}</dd>
         </div>
       ))}
     </dl>
   )
 }
 
-/** The honest-numbers line shown under every set of stats. */
+/** Sample size and coverage, shown under every set of figures. */
 export function StatsNote({ s }: { s: Stats }) {
   return (
-    <div className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
-      <p>
-        Based on <b>n = {fmtInt(s.n)}</b> stop arrivals{s.n_low_conf > 0 && <> (plus {fmtInt(s.n_low_conf)} low-confidence predictions excluded)</>}
-        {' '}and {fmtInt(s.trips_scheduled)} scheduled trips ({fmtInt(s.trips_cancelled)} cancelled, {fmtInt(s.trips_observed)} observed). Collector coverage {fmtRate(s.coverage)}.
+    <div className="space-y-4">
+      <p className="max-w-prose text-soft">
+        Based on n = {fmtInt(s.n)} stop arrivals{s.n_low_conf > 0 && <> ({fmtInt(s.n_low_conf)} low-confidence predictions left out)</>}
+        {' '}and {fmtInt(s.trips_scheduled)} scheduled trips: {fmtInt(s.trips_observed)} observed, {fmtInt(s.trips_cancelled)} cancelled. Collector coverage {fmtRate(s.coverage)}.
       </p>
-      {isLowCoverage(s) && (
-        <p role="note" className="rounded border border-amber-400 bg-amber-50 p-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-          Coverage is below 95%: the collector was down for part of this period, so some trips were never seen. That is a gap in our data, not good service. The missing-trips rate leaves those hours out.
-        </p>
-      )}
+      {isLowCoverage(s) && <Notice>Our collector was down for part of this period, so some trips were never recorded. That is a gap in our data and says nothing about the service.</Notice>}
     </div>
   )
 }
 
 /** Leaderboard and trip files carry only the route key; label it from routes.json, falling back to the key. */
 export const routeFor = (key: string, routes?: Route[]): Route => routes?.find((r) => r.route_id === key) ?? { route_id: key, short_name: null, long_name: null, route_type: null, color: null }
-
-export const RouteLink = ({ route }: { route: Route }) => (
-  <Link to={`/route/${encodeURIComponent(route.route_id)}`} className="inline-flex items-center gap-2">
-    <RouteBadge route={route} /> <span>{route.long_name}</span>
-  </Link>
-)

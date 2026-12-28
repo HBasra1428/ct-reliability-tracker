@@ -5,38 +5,58 @@ import * as Plot from '@observablehq/plot'
 import { getMeta, getRoute, getRoutes, getTrips } from '../data/client'
 import type { Meta, RouteFile, Stats, WindowKey } from '../data/contract'
 import { ChartCard } from '../components/PlotFigure'
-import { Empty, RouteBadge, Status, StatsNote, Tiles, Toggle } from '../components/ui'
-import { usePalette, heat } from '../lib/colors'
-import { fmtBandTime, fmtClock, fmtDate, fmtDelay, fmtPct, fmtRate } from '../lib/format'
-import { statsToTiles } from '../lib/stats'
+import { Empty, Figures, Hundred, Status, StatsNote, Strip, StripKey, Toggle } from '../components/ui'
+import { plate, usePalette } from '../lib/colors'
+import { destination, fmtBandTime, fmtClock, fmtDate, fmtDelay, fmtInt, fmtPct, fmtRate, places, routeLabel } from '../lib/format'
+import { MIN_OBS, fillDays, per100 } from '../lib/stats'
 
 const WINDOWS = [{ v: '7d' as const, label: '7 days' }, { v: '28d' as const, label: '28 days' }, { v: '90d' as const, label: '90 days' }]
 
-function HeatGrid({ file, win, meta }: { file: RouteFile; win: WindowKey; meta: Meta }) {
-  const sc = file.windows[win]
-  const cell = (dt: number, b: number) => sc.by_band.find((x) => x.day_type === dt && x.time_band === b)
-  return (
-    <section className="space-y-2">
-      <h2 className="font-semibold">On-time % by time of day</h2>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[22rem] border-separate border-spacing-1 text-center text-sm tabular-nums">
-          <thead><tr><th /><th scope="col" className="font-medium">Weekday</th><th scope="col" className="font-medium">Weekend</th></tr></thead>
-          <tbody>
-            {meta.time_bands.map((b) => (
-              <tr key={b.id}>
-                <th scope="row" className="pr-2 text-left font-medium">{b.label}<span className="block text-xs font-normal text-slate-600 dark:text-slate-400">{fmtBandTime(b.start)}–{fmtBandTime(b.end)}</span></th>
-                {[0, 1].map((dt) => {
-                  const c = cell(dt, b.id)
-                  if (!c || c.n === 0 || c.on_time_pct == null) return <td key={dt} className="hatch rounded p-2 text-xs text-slate-600 dark:text-slate-400">no data</td>
-                  const h = heat(c.on_time_pct)
-                  return <td key={dt} className="rounded p-2" style={{ background: h.bg, color: h.fg }}><b>{fmtPct(c.on_time_pct, 0)}</b><span className="block text-xs opacity-90">n = {c.n.toLocaleString('en-CA')}</span></td>
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+const DAYS = ['Weekdays', 'Weekends']
+
+/** The slots a rider should plan around: worst and best with enough arrivals to mean something. */
+function Extremes({ file, win, meta }: { file: RouteFile; win: WindowKey; meta: Meta }) {
+  const slots = file.windows[win].by_band.filter((x) => x.n >= MIN_OBS && x.on_time_pct != null).sort((a, b) => a.on_time_pct! - b.on_time_pct!)
+  if (slots.length < 2) return null
+  const line = (label: string, x: (typeof slots)[number]) => {
+    const b = meta.time_bands.find((t) => t.id === x.time_band)
+    return (
+      <div className="border-t-4 border-ink pt-3">
+        <dt className="font-bold text-soft">{label}</dt>
+        <dd className="text-2xl leading-tight font-black">{DAYS[x.day_type]}, {b?.label ?? 'other'}</dd>
+        <dd>{per100(x)?.on} in 100 on time{b && <>, {fmtBandTime(b.start)} to {fmtBandTime(b.end)}</>}</dd>
       </div>
-      <p className="text-xs text-slate-600 dark:text-slate-400">Hatched cells: the route had no observed arrivals in that slot (for example no weekend service). Darker blue = more on time.</p>
+    )
+  }
+  return <dl className="grid gap-6 sm:grid-cols-2">{line('Least reliable', slots[0])}{line('Most reliable', slots[slots.length - 1])}</dl>
+}
+
+function TimeOfDay({ file, win, meta }: { file: RouteFile; win: WindowKey; meta: Meta }) {
+  const cell = (dt: number, b: number) => file.windows[win].by_band.find((x) => x.day_type === dt && x.time_band === b)
+  return (
+    <section className="space-y-6">
+      <h2 className="text-3xl sm:text-4xl">By time of day</h2>
+      <StripKey />
+      <table className="block w-full md:table">
+        <thead className="hidden md:table-header-group"><tr className="text-left text-xl"><td />{DAYS.map((d) => <th key={d} scope="col" className="pb-2 pl-6 font-bold">{d}</th>)}</tr></thead>
+        <tbody className="block md:table-row-group">
+          {meta.time_bands.map((b) => (
+            <tr key={b.id} className="block border-t border-line py-4 md:table-row md:py-0">
+              <th scope="row" className="block text-left leading-tight font-bold md:table-cell md:w-44 md:py-4 md:align-top"><span className="text-xl">{b.label}</span> <span className="font-normal text-soft md:block">{fmtBandTime(b.start)}–{fmtBandTime(b.end)}</span></th>
+              {[0, 1].map((dt) => {
+                const c = cell(dt, b.id)
+                return (
+                  <td key={dt} className="mt-3 block md:mt-0 md:table-cell md:py-4 md:pl-6 md:align-top">
+                    <span className="text-sm font-bold md:hidden">{DAYS[dt]}</span>
+                    {!c || c.n === 0 || c.on_time_pct == null ? <span className="hatch flex h-9 items-center"><span className="bg-ground pr-3 text-soft">No arrivals recorded</span></span>
+                      : <><Strip s={c} tall /><span className="text-sm text-soft">{fmtInt(c.n)} arrivals</span></>}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   )
 }
@@ -46,54 +66,56 @@ function DailyCharts({ file, win }: { file: RouteFile; win: WindowKey }) {
   const sc = file.windows[win]
   const days = useMemo(() => file.daily.filter((d) => d.service_date >= sc.from && d.service_date <= sc.to).map((d) => ({ ...d, date: new Date(d.service_date + 'T00:00:00Z'), low: d.coverage != null && d.coverage < 95, cancel_pct: d.cancel_rate })), [file, sc])
   const lowDays = days.filter((d) => d.low)
-  const base = { x: { type: 'utc' as const, label: null }, marginLeft: 44, height: 220 }
+  const base = { x: { type: 'utc' as const, label: null }, marginLeft: 44, marginBottom: 40, height: 280 }
   const onTime = useMemo<Plot.PlotOptions>(() => ({
     ...base, y: { domain: [0, 100], label: 'On time %', grid: true },
     marks: [
       Plot.ruleX(lowDays, { x: 'date', stroke: p.muted, strokeOpacity: 0.4, strokeWidth: 6 }),
-      Plot.line(days, { x: 'date', y: 'on_time_pct', stroke: p.blue, strokeWidth: 2 }),
-      Plot.dot(days, { x: 'date', y: 'on_time_pct', fill: p.blue, r: 2.5, tip: true, title: (d) => `${d.service_date}\nOn time ${fmtPct(d.on_time_pct)}\nn = ${d.n}\nCoverage ${fmtRate(d.coverage)}` }),
+      Plot.line(fillDays(days), { x: 'date', y: 'on_time_pct', stroke: p.ontime, strokeWidth: 2 }),
+      Plot.dot(days, { x: 'date', y: 'on_time_pct', fill: p.ontime, r: 2.5, tip: true, title: (d) => `${d.service_date}\nOn time ${fmtPct(d.on_time_pct)}\nn = ${d.n}\nCoverage ${fmtRate(d.coverage)}` }),
     ],
   }), [days, lowDays, p]) // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = useMemo<Plot.PlotOptions>(() => ({
-    ...base, height: 140, y: { label: 'Cancelled %', grid: true, zero: true },
-    marks: [Plot.rectY(days.filter((d) => d.cancel_pct != null), { x: 'date', interval: 'day', y: 'cancel_pct', fill: p.orange, tip: true, title: (d) => `${d.service_date}\nCancelled ${fmtRate(d.cancel_rate)} (${d.trips_cancelled} of ${d.trips_scheduled})`, insetLeft: 1, insetRight: 1 }), Plot.ruleY([0])],
+    ...base, height: 180, y: { label: 'Cancelled %', grid: true, zero: true },
+    marks: [Plot.rectY(days.filter((d) => d.cancel_pct != null), { x: 'date', interval: 'day', y: 'cancel_pct', fill: p.cancel, tip: true, title: (d) => `${d.service_date}\nCancelled ${fmtRate(d.cancel_rate)} (${d.trips_cancelled} of ${d.trips_scheduled})`, insetLeft: 1, insetRight: 1 }), Plot.ruleY([0])],
   }), [days, p]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cancelled = days.reduce((a, d) => a + d.trips_cancelled, 0)
   const table = { head: ['Date', 'On time', 'Cancelled', 'n', 'Coverage'], rows: days.map((d) => [d.service_date, fmtPct(d.on_time_pct), fmtRate(d.cancel_rate), d.n, fmtRate(d.coverage)]) }
   const ctable = { head: ['Date', 'Cancelled', 'Scheduled'], rows: days.map((d) => [d.service_date, fmtRate(d.cancel_rate), d.trips_scheduled]) }
   return (
-    <div className="space-y-3">
-      <ChartCard title="Daily on-time %" label={`Daily on-time percentage for ${days.length} days`} options={onTime} table={table}
-        caption={<><span className="inline-block h-2 w-2 rounded-full align-middle" style={{ background: p.blue }} /> On-time % per day. <span className="inline-block h-3 w-1.5 align-middle opacity-60" style={{ background: p.muted }} /> Grey bar: collector was down for part of that day (coverage under 95%), so the day is incomplete, not good service. Gaps in the line: no data.</>} />
-      <ChartCard title="Daily cancellations" label={`Daily cancellation rate for ${days.length} days`} options={cancel} table={ctable}
-        caption={<><span className="inline-block h-2 w-3 align-middle" style={{ background: p.orange }} /> Share of scheduled trips cancelled that day.</>} />
+    <div className="space-y-16">
+      <ChartCard title="Day by day" label={`Daily on-time percentage for ${days.length} days`} options={onTime} table={table}
+        caption="Share of arrivals on time each day. On days with a grey bar our collector was down for part of the day. A gap in the line means no data." />
+      {/* An all-zero bar chart has no scale to draw, so it would show full bars. */}
+      {cancelled > 0 && <ChartCard title="Cancelled trips by day" label={`Daily cancellation rate for ${days.length} days`} options={cancel} table={ctable}
+        caption="Share of scheduled trips cancelled that day." />}
     </div>
   )
 }
 
-function TripList({ routeId, meta }: { routeId: string; meta: Meta }) {
+function TripList({ routeId, label, meta }: { routeId: string; label: string; meta: Meta }) {
   const dates = [...meta.timeline_dates].sort().reverse()
   const [date, setDate] = useState(dates[0])
   const q = useQuery({ queryKey: ['trips', date, routeId], queryFn: () => getTrips(date, routeId), enabled: !!date })
   return (
-    <section className="space-y-2">
-      <h2 className="font-semibold">Trips on a single day</h2>
-      <p className="text-sm text-slate-600 dark:text-slate-400">Per-trip detail is kept for the last {meta.timeline_days} days; {meta.data_start && <>route statistics above go back to {fmtDate(meta.data_start)}.</>}</p>
-      {dates.length === 0 ? <Empty>No per-trip timelines are published yet.</Empty> : (
+    <section className="space-y-6">
+      <h2 className="text-3xl sm:text-4xl">Trips on one day</h2>
+      <p className="max-w-prose text-soft">Pick a trip to see its delay at every stop. Single trips are kept for {meta.timeline_days} days.</p>
+      {dates.length === 0 ? <Empty>No single trips are published yet.</Empty> : (
         <>
-          <label className="text-sm">Date{' '}
-            <select value={date} onChange={(e) => setDate(e.target.value)} className="rounded border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700">
-              {dates.map((d) => <option key={d} value={d} className="text-slate-900">{fmtDate(d)}</option>)}
+          <label className="block font-bold">Date{' '}
+            <select value={date} onChange={(e) => setDate(e.target.value)} className="ml-1 h-11 border-2 border-ink bg-ground px-3">
+              {dates.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}
             </select>
           </label>
           <Status q={q} h="h-24" notFound={`No trip data for this route on ${fmtDate(date)}. The route may not have run, or the collector was down.`}>
             {(f) => f.trips.length === 0 ? <Empty>No trips were recorded for this route on {fmtDate(date)}.</Empty> : (
-              <ul className="grid gap-1 text-sm sm:grid-cols-2">
+              <ul className="gap-x-12 border-t-4 border-ink md:columns-2">
                 {[...f.trips].sort((a, b) => (a.first_scheduled_secs ?? Infinity) - (b.first_scheduled_secs ?? Infinity)).map((t) => (
-                  <li key={t.trip_id}>
-                    <Link to={`/trip/${date}/${encodeURIComponent(routeId)}/${encodeURIComponent(t.trip_id)}`} className="flex justify-between gap-2 rounded border border-slate-200 px-2 py-1.5 dark:border-slate-800">
-                      <span>{fmtClock(t.first_scheduled_secs)} → {t.headsign ?? 'unknown'}</span>
-                      <span className={`tabular-nums ${t.cancelled ? 'font-semibold text-orange-700 dark:text-orange-400' : ''}`}>{t.cancelled ? 'Cancelled' : `final ${fmtDelay(t.final_delay_secs)}`}</span>
+                  <li key={t.trip_id} className="break-inside-avoid border-b border-line">
+                    <Link to={`/trip/${date}/${encodeURIComponent(routeId)}/${encodeURIComponent(t.trip_id)}`} className="grid min-h-12 grid-cols-[6rem_1fr_auto] items-center gap-x-3 py-2 leading-tight tabular-nums no-underline hover:bg-alt">
+                      <b>{fmtClock(t.first_scheduled_secs)}</b><span>{destination(t.headsign, label) ?? 'Unknown destination'}</span>
+                      {t.cancelled ? <b className="bg-ink px-2 py-0.5 text-ground">Cancelled</b> : <span aria-label={`arrived ${fmtDelay(t.final_delay_secs)}`}>{fmtDelay(t.final_delay_secs)}</span>}
                     </Link>
                   </li>
                 ))}
@@ -112,31 +134,51 @@ function Scorecard({ file, meta }: { file: RouteFile; meta: Meta }) {
   const s: Stats = sc.overall
   // Same rule as the export's in_feed: scheduled, but never once in the realtime feed (e.g. LRT).
   const inFeed = file.daily.some((d) => d.trips_observed + d.trips_cancelled + d.n_low_conf > 0)
+  const label = routeLabel(file.route)
+  const name = file.route.long_name
+  const own = name?.startsWith(label) ?? false // "Capital Line" already says "Capital"
+  const stops = own ? [] : places(name)
   return (
     <>
-      <header className="space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <RouteBadge route={file.route} />
-          <h1 className="text-2xl font-bold">{file.route.long_name ?? `Route ${file.route.route_id}`}</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Toggle label="Time window" value={win} onChange={setWin} options={WINDOWS} />
-          <span className="text-sm text-slate-600 dark:text-slate-400">{fmtDate(sc.from)} – {fmtDate(sc.to)}</span>
-        </div>
+      <header style={plate(file.route.color)}>
+        <h1 className="wrap flex flex-wrap items-center gap-x-10 gap-y-4 py-8 sm:py-12">
+          <span className="sr-only">Route </span>
+          <span className={`leading-[.8] tracking-tighter tabular-nums ${label.length > 4 ? 'text-[clamp(4rem,12vw,9rem)]' : 'text-[clamp(7rem,20vw,15rem)]'}`}><span className="inline-block translate-y-[.06em]">{own ? name : label}</span></span>
+          <span className="text-[clamp(1.6rem,4vw,3.25rem)] leading-[1.05] font-extrabold">{stops.map((x) => <span key={x} className="block">{x}</span>)}</span>
+        </h1>
       </header>
-      {!inFeed ? (
-        <Empty>This route is not in Edmonton Transit’s realtime feed, so we can’t measure it. That says nothing about how reliable it is: its trips are scheduled, but the feed has never reported on them.</Empty>
-      ) : s.n === 0 ? (
-        <Empty>No arrivals were observed for this route in this period, so there are no statistics to show (not zero: unknown). It may be new, rerouted or not yet seen in the feed.</Empty>
-      ) : (
-        <>
-          <Tiles tiles={statsToTiles(s)} />
-          <StatsNote s={s} />
-          <HeatGrid file={file} win={win} meta={meta} />
-          <DailyCharts file={file} win={win} />
-        </>
-      )}
-      {inFeed && <TripList routeId={file.route.route_id} meta={meta} />}
+      <div className="wrap space-y-20 pt-10">
+        {!inFeed ? (
+          <Empty>This route is not in Edmonton Transit’s realtime feed, so we can’t measure it. That says nothing about how reliable it is: its trips are scheduled, but the feed has never reported on them.</Empty>
+        ) : (
+          <>
+            <section className="space-y-10">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                <Toggle label="Time window" value={win} onChange={setWin} options={WINDOWS} />
+                <span className="text-soft">{fmtDate(sc.from)} to {fmtDate(sc.to)}</span>
+              </div>
+              {s.n === 0 ? <Empty>No arrivals were observed for this route in this period, so there are no statistics to show (not zero: unknown). It may be new, rerouted or not yet seen in the feed.</Empty> : (
+                <>
+                  <div className="grid items-start gap-x-16 gap-y-8 lg:grid-cols-[2fr_3fr] lg:grid-rows-[auto_1fr]">
+                    <h2 className="text-4xl sm:text-5xl">On time {per100(s)?.on} times in 100</h2>
+                    <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><Hundred s={s} /></div>
+                    <Extremes file={file} win={win} meta={meta} />
+                  </div>
+                  <StatsNote s={s} />
+                </>
+              )}
+            </section>
+            {s.n > 0 && (
+              <>
+                <TimeOfDay file={file} win={win} meta={meta} />
+                <section className="space-y-6"><h2 className="text-3xl sm:text-4xl">Delays and cancelled trips</h2><Figures s={s} /></section>
+                <DailyCharts file={file} win={win} />
+              </>
+            )}
+            <TripList routeId={file.route.route_id} label={label} meta={meta} />
+          </>
+        )}
+      </div>
     </>
   )
 }
@@ -152,8 +194,7 @@ export default function RouteView() {
   const file = useQuery({ queryKey: ['route', routeId], queryFn: () => getRoute(routeId) })
   const meta = useQuery({ queryKey: ['meta'], queryFn: getMeta })
   return (
-    <Status q={file} h="h-96" notFound={<RouteMissing id={routeId} />}>
-      {(f) => <Status q={meta}>{(m) => <Scorecard key={routeId} file={f} meta={m} />}</Status>}
-    </Status>
+    file.data && meta.data ? <Scorecard key={routeId} file={file.data} meta={meta.data} />
+      : <div className="wrap py-10"><Status q={file} h="h-96" notFound={<RouteMissing id={routeId} />}>{() => <Status q={meta} h="h-96">{() => null}</Status>}</Status></div>
   )
 }

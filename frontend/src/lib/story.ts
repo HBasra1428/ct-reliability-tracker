@@ -1,10 +1,6 @@
 import type { StopPoint } from './columnar'
-import { fmtDelay } from './format'
 
-const mins = (s: number) => {
-  const a = Math.abs(Math.round(s)), m = Math.floor(a / 60), r = a % 60
-  return r === 0 ? `${m} min` : m === 0 ? `${r} s` : `${m} min ${r} s`
-}
+const mins = (s: number) => `${Math.max(1, Math.round(Math.abs(s) / 60))} min`
 const late = (s: number) => (Math.abs(s) < 30 ? 'on time' : s > 0 ? `${mins(s)} late` : `${mins(s)} early`)
 
 /** One-sentence story of a trip: left X, biggest swing between stops, arrived Y. */
@@ -20,5 +16,5 @@ export function tripStory(points: StopPoint[], name: (stopId: string | null) => 
   const mid = Math.abs(best.d) >= 60
     ? `, ${best.d > 0 ? 'lost' : 'made up'} ${mins(best.d)} between ${name(best.a.stopId)} and ${name(best.b.stopId)}`
     : ', held steady along the way'
-  return `Left ${late(first.delay!)}${mid}, arrived ${late(last.delay!)} (${fmtDelay(last.delay)}).`
+  return `Left ${late(first.delay!)}${mid}, arrived ${late(last.delay!)}.`
 }
