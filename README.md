@@ -41,7 +41,7 @@ As of 2026-12-15 (production, about 21 hours after collection began at 03:10 UTC
 
 ## The caveat
 
-Delays are the agency's **final prediction before arrival**, not confirmed actuals: the feed carries predictions, not measured arrivals. It is a common, legitimate proxy and it is close to the truth when the last prediction was made near the stop. Predictions made more than 10 minutes before arrival are flagged low confidence and left out of the statistics (counts shown beside every number). On time means −1 to +5 minutes of schedule. Full rules: [docs/methodology.md](docs/methodology.md), mirrored on the site's Methodology page.
+Delays are the agency's **final prediction before arrival**, not confirmed actuals: the feed carries predictions, not measured arrivals. It is a common, legitimate proxy and it is close to the truth when the last prediction was made near the stop. The LRT lines and route 10 are not in ETS's realtime feed, so they are not measured. Predictions made more than 10 minutes before arrival are flagged low confidence and left out of the statistics (counts shown beside every number). On time means −1 to +5 minutes of schedule. Full rules: [docs/methodology.md](docs/methodology.md), mirrored on the site's Methodology page.
 
 ## Data source and licence
 

@@ -110,6 +110,8 @@ function Scorecard({ file, meta }: { file: RouteFile; meta: Meta }) {
   const [win, setWin] = useState<WindowKey>('28d')
   const sc = file.windows[win]
   const s: Stats = sc.overall
+  // Same rule as the export's in_feed: scheduled, but never once in the realtime feed (e.g. LRT).
+  const inFeed = file.daily.some((d) => d.trips_observed + d.trips_cancelled + d.n_low_conf > 0)
   return (
     <>
       <header className="space-y-3">
@@ -122,7 +124,9 @@ function Scorecard({ file, meta }: { file: RouteFile; meta: Meta }) {
           <span className="text-sm text-slate-600 dark:text-slate-400">{fmtDate(sc.from)} – {fmtDate(sc.to)}</span>
         </div>
       </header>
-      {s.n === 0 ? (
+      {!inFeed ? (
+        <Empty>This route is not in Edmonton Transit’s realtime feed, so we can’t measure it. That says nothing about how reliable it is: its trips are scheduled, but the feed has never reported on them.</Empty>
+      ) : s.n === 0 ? (
         <Empty>No arrivals were observed for this route in this period, so there are no statistics to show (not zero: unknown). It may be new, rerouted or not yet seen in the feed.</Empty>
       ) : (
         <>
@@ -132,7 +136,7 @@ function Scorecard({ file, meta }: { file: RouteFile; meta: Meta }) {
           <DailyCharts file={file} win={win} />
         </>
       )}
-      <TripList routeId={file.route.route_id} meta={meta} />
+      {inFeed && <TripList routeId={file.route.route_id} meta={meta} />}
     </>
   )
 }

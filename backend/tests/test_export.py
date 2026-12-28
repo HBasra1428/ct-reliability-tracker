@@ -9,6 +9,7 @@ import pytest
 
 from ctrt.config import Settings
 from ctrt.export import build, writer
+from ctrt.export import queries as q
 from ctrt.export.models import ADAPTERS, write_schemas
 from ctrt.export.stats import stats
 from ctrt.export.writer import BudgetError, safe_id
@@ -27,7 +28,8 @@ def h(**bins):
 
 def row(**kw):
     base = dict(n=0, n_on_time=0, n_early=0, n_late=0, n_low_conf=0, delay_hist=h(),
-                trips_scheduled=0, trips_observed=0, trips_cancelled=0, coverage=0)  # fmt: skip
+                trips_scheduled=0, trips_observed=0, trips_cancelled=0, coverage=0,
+                in_feed=True)  # fmt: skip
     return base | kw
 
 
@@ -63,6 +65,18 @@ def test_missing_rate_ignores_bands_the_collector_did_not_cover():
     down = row(trips_scheduled=100, trips_observed=0, coverage="0.949")
     assert stats([covered, down]).missing_rate == 10.0  # 2/20, not 102/120
     assert stats([down]).missing_rate is None  # unknown, not 100% or 0%
+
+
+def test_missing_rate_is_null_only_for_routes_never_in_the_feed(db):
+    for key, day, observed in (("LRT", 14, 0), ("5", 13, 9), ("5", 14, 0)):
+        db.execute(
+            "insert into route_daily_rollup values"
+            " (%s,%s,1,0,0,0,0,0,0,null,null,%s::smallint[],10,%s,0,1)",
+            (date(2026, 12, day), key, h(), observed),
+        )
+    got = {(r["route_key"], r["service_date"].day): stats([r]) for r in q.rollup_rows(db)}
+    assert got["LRT", 14].missing_rate is None
+    assert got["5", 14].missing_rate == 100.0  # seen on another day: really missing
 
 
 def test_empty_gives_nulls_not_zeros():

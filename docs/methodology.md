@@ -42,6 +42,10 @@ least one poll of the feed succeeded. A trip that is missing while coverage is l
 a cancellation. The site shows a warning when coverage is below 95%. `missing_rate` therefore uses only date/route/band rows
 with coverage of at least 95%, and is empty when there are none. The trip counts and `cancel_rate` still cover every row.
 
+**Not measured:** some scheduled routes never appear in ETS's realtime feed: the Capital, Metro and Valley LRT lines and
+route 10 (Leduc - Nisku - EIA), checked 2026-12-28. Their `missing_rate` is null and their pages say so. The rule is
+automatic: a route counts as measured as soon as it has been seen once.
+
 ## Retention
 Raw observations are kept `RETENTION_DAYS` (10) and only after the day has been rolled up. Rollups keep counts and a
 delay histogram, so multi-day percentiles are merged from histograms (accurate to one 1-minute bin).

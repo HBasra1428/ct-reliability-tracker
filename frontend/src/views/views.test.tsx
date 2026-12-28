@@ -78,3 +78,13 @@ test('methodology states the caveat', async () => {
   renderAt('/methodology', '/methodology', <Methodology />)
   expect(await screen.findByText(/prediction-proxy caveat/)).toBeInTheDocument()
 })
+
+test('says a route is not in the realtime feed when it was never seen on any day', async () => {
+  const f = JSON.parse(readFileSync('public/data/routes/008.json', 'utf8'))
+  const unseen = { n: 0, trips_observed: 0, trips_cancelled: 0, n_low_conf: 0 }
+  const windows = { ...f.windows, '28d': { ...f.windows['28d'], overall: { ...f.windows['28d'].overall, ...unseen } } }
+  mockFetch({ 'routes/008.json': { body: { ...f, windows, daily: f.daily.map((d: object) => ({ ...d, ...unseen })) } } })
+  renderAt('/route/008', '/route/:routeId', <RouteView />)
+  expect(await screen.findByText(/not in Edmonton Transit’s realtime feed/)).toBeInTheDocument()
+  expect(screen.queryByText('Trips on a single day')).toBeNull()
+})

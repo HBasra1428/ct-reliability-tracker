@@ -18,7 +18,7 @@ export default function Methodology() {
       <ul>{(meta?.time_bands ?? []).map((b) => <li key={b.id}>{b.label}: {fmtBandTime(b.start)}–{fmtBandTime(b.end)}</li>)}</ul>
       <p>A service day can run past midnight, so a 00:25 trip belongs to the previous day’s schedule. After-midnight hours are labelled “(after midnight)”. Weekday and weekend are split because service differs; public holidays count as weekdays.</p>
       <h2>Cancellations and missing trips</h2>
-      <p>A <b>cancelled</b> trip was scheduled and the feed explicitly marked it cancelled. A <b>missing</b> trip was scheduled but never appeared in the feed and was not cancelled: it may not have run, or the feed may have left it out. The missing rate counts only time bands when our collector was running at least 95% of the time, so our own downtime is not blamed on the agency. Both rates are shown separately and are not counted as late.</p>
+      <p>A <b>cancelled</b> trip was scheduled and the feed explicitly marked it cancelled. A <b>missing</b> trip was scheduled but never appeared in the feed and was not cancelled: it may not have run, or the feed may have left it out. The missing rate counts only time bands when our collector was running at least 95% of the time, so our own downtime is not blamed on the agency. Routes that never appear in the realtime feed, including the LRT lines, are not measured at all. Both rates are shown separately and are not counted as late.</p>
       <h2>Coverage</h2>
       <p>The collector is a single program and sometimes goes down. Coverage is the share of the period with working feed fetches. Below 95% we say so on the page, and days with gaps are greyed on charts. A low-coverage day shows missing data, not good service.</p>
       <h2>Retention</h2>

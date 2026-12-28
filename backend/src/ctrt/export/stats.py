@@ -26,8 +26,8 @@ def stats(rows) -> Stats:
     hist = merge(r["delay_hist"] for r in rows)
     sched = s["trips_scheduled"]
     cov = sum(float(r["coverage"]) * r["trips_scheduled"] for r in rows)  # trip-weighted
-    # Trips unseen while our collector was down are not the agency's missing trips.
-    covered = [r for r in rows if float(r["coverage"]) >= MIN_COVERAGE]
+    # Trips we could not have seen (collector down, route not in the feed) are not missing trips.
+    covered = [r for r in rows if r["in_feed"] and float(r["coverage"]) >= MIN_COVERAGE]
     covered_sched = sum(r["trips_scheduled"] for r in covered)
     covered_seen = sum(r["trips_observed"] + r["trips_cancelled"] for r in covered)
     return Stats(

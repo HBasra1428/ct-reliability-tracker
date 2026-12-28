@@ -15,7 +15,10 @@ def rollup_rows(conn):
     return rows(
         conn,
         "select service_date, route_key, time_band, n, n_on_time, n_early, n_late, n_low_conf,"
-        " delay_hist, trips_scheduled, trips_observed, trips_cancelled, coverage"
+        " delay_hist, trips_scheduled, trips_observed, trips_cancelled, coverage,"
+        # false = the agency never publishes this route (e.g. LRT), so its trips are not "missing"
+        " bool_or(trips_observed + trips_cancelled + n_low_conf > 0)"
+        " over (partition by route_key) as in_feed"
         " from route_daily_rollup order by service_date",
     )
 
