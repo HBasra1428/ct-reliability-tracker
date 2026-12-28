@@ -103,3 +103,14 @@ test('search opens an exact route number, but leaves a vague word in the list', 
   fireEvent.submit(box.closest('form')!)
   await waitFor(() => expect(window.location.hash).toBe('#/route/008'))
 })
+
+test('the header button switches the theme and remembers it', async () => {
+  window.location.hash = '#/'
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }))
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(localStorage.getItem('theme')).toBe('dark')
+  fireEvent.click(await screen.findByRole('button', { name: 'Light mode' }))
+  expect(document.documentElement.dataset.theme).toBe('light')
+  expect(localStorage.getItem('theme')).toBe('light')
+})

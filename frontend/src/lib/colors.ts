@@ -1,22 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 
 // Chart copies of the tokens in index.css (Plot needs real values). Green = service, ink = cancellations.
 const LIGHT = { ontime: '#00694b', cancel: '#16191b', muted: '#9aa1a4' }
 const DARK = { ontime: '#1fa677', cancel: '#f3f4f1', muted: '#6d7578' }
 export type Palette = typeof LIGHT
 
-export function usePalette(): Palette {
-  const q = '(prefers-color-scheme: dark)'
-  const [dark, setDark] = useState(() => window.matchMedia?.(q).matches ?? false)
-  useEffect(() => {
-    const m = window.matchMedia?.(q)
-    if (!m) return
-    const f = () => setDark(m.matches)
-    m.addEventListener('change', f)
-    return () => m.removeEventListener('change', f)
-  }, [])
-  return dark ? DARK : LIGHT
+// The theme lives on <html data-theme>, set by index.html before first paint: the saved choice, else the device's.
+const root = document.documentElement
+const isDark = () => root.dataset.theme === 'dark'
+const subscribe = (f: () => void) => {
+  const o = new MutationObserver(f)
+  o.observe(root, { attributeFilter: ['data-theme'] })
+  return () => o.disconnect()
 }
+export const useDark = () => useSyncExternalStore(subscribe, isDark)
+export function toggleTheme() {
+  root.dataset.theme = isDark() ? 'light' : 'dark'
+  try { localStorage.setItem('theme', root.dataset.theme) } catch { /* storage blocked: the choice lasts for this visit */ }
+}
+
+export const usePalette = (): Palette => (useDark() ? DARK : LIGHT)
 
 const lum = (hex: string) => [0, 2, 4].reduce((a, i) => {
   const c = parseInt(hex.slice(i, i + 2), 16) / 255

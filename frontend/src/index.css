@@ -3,17 +3,16 @@
 
 /* Signage: flat colour, heavy Overpass (drawn from highway-sign lettering), no shadows, no boxes around boxes. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --ground: #ffffff; --alt: #eef0ee; --ink: #16191b; --soft: #5a6165; --line: #cfd3d2;
   --early: #74b9df; --on-early: #16191b;
   --ontime: #00694b; --on-ontime: #ffffff;
   --late: #f26b3a; --on-late: #16191b;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #15181a; --alt: #212628; --ink: #f3f4f1; --soft: #a9b0b3; --line: #3a4144;
-    --early: #8ecbea; --ontime: #168060; --on-ontime: #ffffff; --late: #ff9f6e;
-  }
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #15181a; --alt: #212628; --ink: #f3f4f1; --soft: #a9b0b3; --line: #3a4144;
+  --early: #8ecbea; --ontime: #168060; --on-ontime: #ffffff; --late: #ff9f6e;
 }
 @theme inline {
   --font-sans: "Overpass Variable", "Arial Narrow", Arial, sans-serif;
