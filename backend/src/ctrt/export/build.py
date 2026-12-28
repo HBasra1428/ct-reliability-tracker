@@ -24,7 +24,7 @@ GROUPS = {  # --only group -> paths it owns
 }
 # Labels for ctrt.timeutil.time_band, the source of the band edges.
 BANDS = [
-    (0, "Early", "04:00", "07:00"),
+    (0, "Early morning", "04:00", "07:00"),
     (1, "AM peak", "07:00", "09:00"),
     (2, "Midday", "09:00", "15:00"),
     (3, "PM peak", "15:00", "18:00"),

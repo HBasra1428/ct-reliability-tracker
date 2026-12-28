@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from '../App'
 import { mockFetch, renderAt } from '../test-utils'
 import { Home, isStale } from './Home'
@@ -13,7 +13,7 @@ beforeEach(() => mockFetch())
 
 test('home shows leaderboard with n and cancellations', async () => {
   renderAt('/', '/', <Home />)
-  expect(await screen.findByText(/least reliable routes/)).toBeInTheDocument()
+  expect(await screen.findByText(/Least reliable routes/)).toBeInTheDocument()
   expect((await screen.findAllByText(/Southgate/, {}, { timeout: 3000 })).length).toBeGreaterThan(0)
   expect(screen.getByText(/Data since/)).toBeInTheDocument()
 })
@@ -76,7 +76,7 @@ test('trip older than timeline explains retention', async () => {
 })
 test('methodology states the caveat', async () => {
   renderAt('/methodology', '/methodology', <Methodology />)
-  expect(await screen.findByText(/prediction-proxy caveat/)).toBeInTheDocument()
+  expect(await screen.findByText(/Predictions stand in for arrivals/)).toBeInTheDocument()
 })
 
 test('says a route is not in the realtime feed when it was never seen on any day', async () => {
@@ -87,4 +87,30 @@ test('says a route is not in the realtime feed when it was never seen on any day
   renderAt('/route/008', '/route/:routeId', <RouteView />)
   expect(await screen.findByText(/not in Edmonton Transit’s realtime feed/)).toBeInTheDocument()
   expect(screen.queryByText('Trips on a single day')).toBeNull()
+})
+
+test('search opens an exact route number, but leaves a vague word in the list', async () => {
+  window.location.hash = '#/'
+  render(<App />)
+  const box = await screen.findByLabelText(/Route number, stop name/)
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'century' } })
+  const first = (await screen.findAllByRole('link', { name: /Century Park/ }, { timeout: 3000 }))[0]
+  fireEvent.submit(box.closest('form')!)
+  expect(window.location.hash).toBe('#/')
+  expect(first).toHaveFocus()
+  fireEvent.change(box, { target: { value: '8' } })
+  fireEvent.submit(box.closest('form')!)
+  await waitFor(() => expect(window.location.hash).toBe('#/route/008'))
+})
+
+test('the header button switches the theme and remembers it', async () => {
+  window.location.hash = '#/'
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }))
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(localStorage.getItem('theme')).toBe('dark')
+  fireEvent.click(await screen.findByRole('button', { name: 'Light mode' }))
+  expect(document.documentElement.dataset.theme).toBe('light')
+  expect(localStorage.getItem('theme')).toBe('light')
 })

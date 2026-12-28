@@ -30,7 +30,12 @@ export const fmtDateTime = (iso: string | null | undefined) => (iso ? dtf({ date
 /** "2026-12-08" (a service date, no zone) → "Dec 8, 2026" */
 export const fmtDate = (d: string | null | undefined) => (d == null ? 'n/a' : new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', dateStyle: 'medium' }).format(new Date(d + 'T00:00:00Z')))
 export const fmtMonth = (m: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(m + '-01T00:00:00Z'))
-export const routeLabel = (r: { short_name: string | null; route_id: string }) => r.short_name ?? r.route_id
+/** The number riders know: the feed's "008" is route 8. */
+export const routeLabel = (r: { short_name: string | null; route_id: string }) => (r.short_name ?? r.route_id).replace(/^0+(?=\d)/, '')
+/** The bus sign's text without its own route number: "8 University" → "University". */
+export const destination = (headsign: string | null, label: string) => (headsign?.startsWith(label + ' ') ? headsign.slice(label.length + 1) : headsign)
+/** "Abbottsfield - Downtown - University" → its places, one per line on a sign. */
+export const places = (longName: string | null) => (longName ?? '').split(/\s+[-–]\s*|\s*[-–]\s+/).filter(Boolean)
 /** "28:00" → "04:00 (next day)" (service-day hours past 24). */
 export function fmtBandTime(t: string): string {
   const [h, m] = t.split(':').map(Number)

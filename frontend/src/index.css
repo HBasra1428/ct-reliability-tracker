@@ -1,7 +1,43 @@
 @import "tailwindcss";
+@import "@fontsource-variable/overpass";
 
-:root { color-scheme: light dark; }
-body { @apply bg-white text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100; }
-a { @apply text-blue-700 underline-offset-2 hover:underline dark:text-blue-300; }
-:focus-visible { outline: 2px solid #257de0; outline-offset: 2px; }
-.hatch { background-image: repeating-linear-gradient(45deg, rgb(148 163 184 / .35) 0 4px, transparent 4px 8px); }
+/* Signage: flat colour, heavy Overpass (drawn from highway-sign lettering), no shadows, no boxes around boxes. */
+:root {
+  color-scheme: light;
+  --ground: #ffffff; --alt: #eef0ee; --ink: #16191b; --soft: #5a6165; --line: #cfd3d2;
+  --early: #74b9df; --on-early: #16191b;
+  --ontime: #00694b; --on-ontime: #ffffff;
+  --late: #f26b3a; --on-late: #16191b;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #15181a; --alt: #212628; --ink: #f3f4f1; --soft: #a9b0b3; --line: #3a4144;
+  --early: #8ecbea; --ontime: #168060; --on-ontime: #ffffff; --late: #ff9f6e;
+}
+@theme inline {
+  --font-sans: "Overpass Variable", "Arial Narrow", Arial, sans-serif;
+  --color-ground: var(--ground); --color-alt: var(--alt); --color-ink: var(--ink); --color-soft: var(--soft); --color-line: var(--line);
+  --color-early: var(--early); --color-ontime: var(--ontime); --color-late: var(--late);
+  --color-on-early: var(--on-early); --color-on-ontime: var(--on-ontime); --color-on-late: var(--on-late);
+  /* The sign panel is the same yellow and black in both themes, like a real sign. */
+  --color-sign: #ffd400; --color-sign-ink: #16191b;
+}
+@layer base {
+body { @apply bg-ground font-sans text-[17px] leading-relaxed text-ink antialiased; }
+h1, h2 { @apply font-black tracking-tight text-balance; line-height: 1; }
+a { @apply underline decoration-2 underline-offset-4 hover:decoration-4; }
+button, select { cursor: pointer; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+}
+@layer components { .wrap { @apply mx-auto w-full max-w-6xl px-5 sm:px-8; } }
+.hatch { background-image: repeating-linear-gradient(45deg, var(--line) 0 3px, transparent 3px 9px); }
+.plot svg { --plot-background: var(--ground); font-family: inherit; }
+
+/* The hundred: one square per arrival in 100. They fill in once, in reading order. */
+.hundred { display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; }
+@media (min-width: 64rem) { .hundred { grid-template-columns: repeat(25, 1fr); gap: 4px; } }
+.hundred > i { aspect-ratio: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .hundred > i { animation: land .18s ease-out both; animation-delay: calc(var(--i) * 7ms); }
+  @keyframes land { from { opacity: 0; transform: scale(.4); } }
+}
