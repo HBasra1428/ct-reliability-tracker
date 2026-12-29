@@ -7,10 +7,11 @@ Is this Edmonton bus route always late, or just late today? Live apps show the n
 
 **Live: https://hbasra1428.github.io/ct-reliability-tracker/**. The data is also browsable as static JSON under [`/data/`](https://hbasra1428.github.io/ct-reliability-tracker/data/meta.json), with JSON Schemas in `/data/schema/`.
 
-![Route scorecard for route 008](docs/screenshots/route-scorecard.png)
-![Delay along one trip](docs/screenshots/trip-timeline.png)
+![Home page: search for a route or stop, and how often all Edmonton buses run early, on time and late](docs/screenshots/home.png)
+![Route 8: on time 56 times in 100, with its least and most reliable times](docs/screenshots/route-scorecard.png)
+![One route 8 trip: its delay at each of 75 stops](docs/screenshots/trip-timeline.png)
 
-*Screenshots from the live site at 1440 px, taken 2026-12-15 when the collector had about one day of data, so most cells are empty and coverage is low (the site says so on the page).* <!-- TODO: replace with fresh shots (and a short GIF under 5 MB) after a week of data -->
+*Screenshots from the live site at 1440 px, taken 2026-12-28 with two weeks of data. The collector was down for part of that time, and the site says so where it affects a figure.*
 
 ## Architecture
 
