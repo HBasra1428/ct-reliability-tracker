@@ -18,9 +18,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  gate:
     # workflow_run fires on any outcome of nightly-rollup; publish only after a success.
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      # Each export reads a week of raw arrivals from Neon (5 GB/month free), so the backup rollup
+      # publishes only if yesterday is not on the live site yet. Any doubt (site down) publishes.
+      - id: check
+        env:
+          SCHEDULED: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'schedule' }}
+        run: |
+          go=true
+          if [ "$SCHEDULED" = true ]; then
+            yesterday=$(TZ=America/Edmonton date -d yesterday +%F)
+            live=$(curl -fsSL --max-time 30 https://hbasra1428.github.io/ct-reliability-tracker/data/meta.json | jq -r .last_rollup_date || true)
+            echo "yesterday=$yesterday live=$live"
+            if [ "$live" = "$yesterday" ]; then go=false; fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

@@ -97,16 +97,20 @@ def cancelled_trips(conn, day: date):
     )
 
 
-def stream_observations(conn, day: date):
-    """Server-side cursor, ordered so each trip's stops are contiguous."""
-    with conn.cursor(name="export_obs", row_factory=dict_row) as cur:
-        cur.itersize = 20000
-        cur.execute(
-            "select coalesce(v.route_key, v.route_id) as route_key, v.trip_idx, v.trip_id,"
-            " t.headsign, t.direction_id, v.stop_sequence, v.stop_id, v.scheduled_secs,"
-            " v.delay_secs, v.n_updates, v.stop_rel, v.lead_secs"
-            " from ctrt_observation_v v join trip t on t.trip_idx = v.trip_idx"
-            " where v.service_date = %s order by 1, v.trip_idx, v.stop_sequence",
-            (day,),
-        )
-        yield from cur
+def observed_trips(conn, day: date):
+    """One row per trip, stops as arrays: this read is most of Neon's 5 GB/month transfer."""
+    return rows(
+        conn,
+        "select coalesce(v.route_key, v.route_id) as route_key, v.trip_idx, v.trip_id,"
+        " t.headsign, t.direction_id,"
+        " array_agg(v.stop_sequence order by v.stop_sequence) as seq,"
+        " array_agg(v.stop_id order by v.stop_sequence) as stop_id,"
+        " array_agg(v.scheduled_secs order by v.stop_sequence) as sched_secs,"
+        " array_agg(v.delay_secs order by v.stop_sequence) as delay,"
+        " array_agg(v.n_updates order by v.stop_sequence) as n_updates,"
+        " array_agg(v.stop_rel order by v.stop_sequence) as rel,"
+        " array_agg(v.lead_secs order by v.stop_sequence) as lead"
+        " from ctrt_observation_v v join trip t on t.trip_idx = v.trip_idx"
+        " where v.service_date = %s group by 1, 2, 3, 4, 5 order by 1, 2",
+        day,
+    )

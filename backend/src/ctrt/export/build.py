@@ -176,29 +176,22 @@ def build_stops(tree: Tree, conn):
         )
 
 
-def _trip(first, stops, cancelled, max_lead):
-    cols = {
-        k: [] for k in ("seq", "stop_id", "sched_secs", "delay", "n_updates", "rel", "low_conf")
-    }
-    final = None
-    for s in stops:
-        cols["seq"].append(s["stop_sequence"])
-        cols["stop_id"].append(s["stop_id"])
-        cols["sched_secs"].append(s["scheduled_secs"])
-        cols["delay"].append(s["delay_secs"])
-        cols["n_updates"].append(s["n_updates"])
-        cols["rel"].append(s["stop_rel"])
-        cols["low_conf"].append(int(s["lead_secs"] is not None and s["lead_secs"] > max_lead))
-        if s["delay_secs"] is not None:
-            # A far-ahead prediction is no result: the bus may not have run yet.
-            final = None if cols["low_conf"][-1] else s["delay_secs"]
+def _trip(t, cancelled, max_lead):
+    """``t``: a row of observed_trips, or of cancelled_trips (which has no stops)."""
+    cols = {k: t.get(k, []) for k in ("seq", "stop_id", "sched_secs", "delay", "n_updates", "rel")}
+    cols["low_conf"] = [int(x is not None and x > max_lead) for x in t.get("lead", [])]
+    known = [
+        (d, low) for d, low in zip(cols["delay"], cols["low_conf"], strict=True) if d is not None
+    ]
+    # A far-ahead prediction is no result: the bus may not have run yet.
+    final = known[-1][0] if known and not known[-1][1] else None
     return {
-        "trip_id": first["trip_id"],
-        "headsign": first["headsign"],
-        "direction_id": first["direction_id"],
+        "trip_id": t["trip_id"],
+        "headsign": t["headsign"],
+        "direction_id": t["direction_id"],
         "first_scheduled_secs": cols["sched_secs"][0]
         if cols["sched_secs"]
-        else first.get("first_secs"),
+        else t.get("first_secs"),
         "final_delay_secs": final,
         "cancelled": cancelled,
         "stops": cols,
@@ -211,17 +204,14 @@ def build_trips(tree: Tree, conn, s: Settings) -> list[date]:
         cancelled = {c["trip_idx"]: c for c in q.cancelled_trips(conn, day)}
         routes = defaultdict(list)
         seen = set()
-        for (route, trip_idx), stops in groupby(
-            q.stream_observations(conn, day), key=lambda r: (r["route_key"], r["trip_idx"])
-        ):
-            stops = list(stops)
-            seen.add(trip_idx)
-            routes[route].append(
-                _trip(stops[0], stops, trip_idx in cancelled, s.max_pred_lead_secs)
+        for t in q.observed_trips(conn, day):
+            seen.add(t["trip_idx"])
+            routes[t["route_key"]].append(
+                _trip(t, t["trip_idx"] in cancelled, s.max_pred_lead_secs)
             )
         for idx, c in cancelled.items():
             if idx not in seen:
-                routes[c["route_key"]].append(_trip(c, [], True, s.max_pred_lead_secs))
+                routes[c["route_key"]].append(_trip(c, True, s.max_pred_lead_secs))
         anchor = service_day_anchor(day, s.agency_tz)
         for route, trips in routes.items():
             tree.put(

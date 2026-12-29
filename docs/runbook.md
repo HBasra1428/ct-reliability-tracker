@@ -127,7 +127,8 @@ commands above. Stop the home collector first.
   `uv run ctrt check-freshness` (in `backend`, with `DATABASE_URL` set).
 
 ## Neon checks (SQL: Neon console SQL editor or `psql`)
-Compute hours and storage: Neon console → project → Billing / Usage (CU-hours this month; free limit 100).
+Neon console → Projects page. Free limits: 100 CU-hours and **5 GB network transfer** a month (past either
+one Neon suspends the database until the 1st, so the collector cannot save), 1 GB storage.
 ```sql
 -- size per table
 select relname, pg_size_pretty(pg_total_relation_size(oid)) as size
@@ -161,8 +162,9 @@ the oldest keys are dropped and the log says so.
   `data`, `logs`, `uv-cache`. Keep it that way when adding files.
 
 ## Publishing the site (`publish.yml`)
-- Runs after a successful `nightly-rollup`, on pushes to `main` touching `frontend/**` or
-  `backend/src/ctrt/export/**`, and by hand. It builds the frontend (skipped until
+- Runs after a successful `nightly-rollup` (the 12:40 backup publishes only if yesterday is not on
+  the live site yet), on pushes to `main` touching `frontend/**` or `backend/src/ctrt/export/**`,
+  and by hand. Every run reads a week of raw arrivals from Neon, so batch pushes. It builds the frontend (skipped until
   `frontend/package.json` exists), runs `ctrt export --out frontend/dist/data` (secret
   `DATABASE_URL`, used only in that step) and uploads the Pages artifact.
 - **GitHub Pages is off.** The deploy job runs only when the repo variable `PAGES_ENABLED` is
