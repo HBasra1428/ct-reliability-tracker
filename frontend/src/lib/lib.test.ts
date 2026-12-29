@@ -47,6 +47,13 @@ test('story names the biggest loss', () => {
   const mk = (stopId: string, delay: number) => ({ seq: 1, stopId, schedSecs: 0, delay, nUpdates: 1, skipped: false, lowConf: false })
   expect(tripStory([mk('A', 120), mk('B', 130), mk('C', 490), mk('D', 420)], (i) => i ?? '?')).toBe('Left 2 min late, lost 6 min between B and C, arrived 7 min late.')
 })
+test('story never reports a far-ahead prediction as what happened', () => {
+  const mk = (stopId: string, delay: number, lowConf: boolean) => ({ seq: 1, stopId, schedSecs: 0, delay, nUpdates: 1, skipped: false, lowConf })
+  const id = (i: string | null) => i ?? '?'
+  expect(tripStory([mk('A', 0, true), mk('B', 0, true), mk('C', 0, true)], id)).toMatch(/^Not enough recorded stops/)
+  expect(tripStory([mk('A', 120, false), mk('B', 480, false), mk('C', 0, true)], id)).toBe('Left 2 min late, lost 6 min between A and B, was 8 min late at B, the last stop we recorded.')
+  expect(tripStory([mk('A', 0, true), mk('B', 120, false), mk('C', 130, false)], id)).toBe('Was 2 min late at B, held steady along the way, arrived 2 min late.')
+})
 
 test('null-safe formatters', () => {
   expect(fmtDate(null)).toBe('n/a')

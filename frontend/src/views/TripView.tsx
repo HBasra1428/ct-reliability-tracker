@@ -9,6 +9,7 @@ import { plate, usePalette } from '../lib/colors'
 import { unpack } from '../lib/columnar'
 import { destination, fmtClock, fmtDate, fmtDelay, routeLabel } from '../lib/format'
 import { tripStory } from '../lib/story'
+import { useTitle } from '../lib/title'
 
 export default function TripView() {
   const { serviceDate = '', routeId = '', tripId = '' } = useParams()
@@ -21,9 +22,10 @@ export default function TripView() {
   const name = (id: string | null) => (id ? names.get(id) ?? `stop ${id}` : 'an unknown stop')
   const trip = trips.data?.trips.find((t) => t.trip_id === tripId)
   const pts = useMemo(() => (trip ? unpack(trip.stops).map((s, i) => ({ ...s, i: i + 1, name: name(s.stopId), mins: s.delay == null ? null : s.delay / 60 })) : []), [trip, names]) // eslint-disable-line react-hooks/exhaustive-deps
+  useTitle(trip && `Route ${routeLabel(routeFor(routeId, routes.data))}, ${fmtClock(trip.first_scheduled_secs)}, ${fmtDate(serviceDate)}`)
   const win = meta.data?.on_time_window
   const options = useMemo<Plot.PlotOptions>(() => ({
-    x: { label: 'Stop order →', labelOffset: 40, tickFormat: 'd', ticks: Math.min(pts.length, 12) }, y: { label: 'Delay (min)', grid: true }, marginLeft: 44, marginBottom: 46, height: 320,
+    x: { label: 'Stop order →', labelOffset: 40, tickFormat: 'd', ticks: Math.min(pts.length, window.innerWidth < 500 ? 6 : 12) }, y: { label: 'Delay (min)', grid: true }, marginLeft: 44, marginBottom: 46, height: 320,
     marks: [
       Plot.rectY([{}], { y1: (win?.min_secs ?? -60) / 60, y2: (win?.max_secs ?? 300) / 60, fill: p.ontime, fillOpacity: 0.1 }),
       Plot.ruleY([0], { strokeOpacity: 0.5 }),
@@ -37,7 +39,7 @@ export default function TripView() {
       <>
         <header style={plate(routeFor(routeId, routes.data).color)}>
           <div className="wrap space-y-4 py-8 sm:py-12">
-            <p className="text-xl font-bold"><Link to={`/route/${encodeURIComponent(routeId)}`}>All route {routeLabel(routeFor(routeId, routes.data))} trips</Link></p>
+            <p className="text-xl font-bold"><Link to={`/route/${encodeURIComponent(routeId)}?date=${serviceDate}`}>All route {routeLabel(routeFor(routeId, routes.data))} trips</Link></p>
             <h1 className="text-[clamp(2.5rem,7vw,5.5rem)] leading-[.95]">{fmtClock(trip.first_scheduled_secs)} to {destination(trip.headsign, routeLabel(routeFor(routeId, routes.data))) ?? 'unknown destination'}</h1>
             <p className="text-xl font-bold">{fmtDate(trips.data.service_date)}</p>
           </div>

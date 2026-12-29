@@ -190,7 +190,8 @@ def _trip(first, stops, cancelled, max_lead):
         cols["rel"].append(s["stop_rel"])
         cols["low_conf"].append(int(s["lead_secs"] is not None and s["lead_secs"] > max_lead))
         if s["delay_secs"] is not None:
-            final = s["delay_secs"]
+            # A far-ahead prediction is no result: the bus may not have run yet.
+            final = None if cols["low_conf"][-1] else s["delay_secs"]
     return {
         "trip_id": first["trip_id"],
         "headsign": first["headsign"],

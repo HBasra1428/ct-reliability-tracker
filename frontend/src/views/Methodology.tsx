@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { getMeta } from '../data/client'
 import { fmtBandTime, fmtDelay } from '../lib/format'
+import { useTitle } from '../lib/title'
 
 export default function Methodology() {
+  useTitle('How it’s measured')
   const meta = useQuery({ queryKey: ['meta'], queryFn: getMeta }).data
   const w = meta?.on_time_window
   return (

@@ -239,7 +239,8 @@ def test_trips_file_exact_and_cancelled_only_trip(out):
         "route": "1", "service_date": "2026-12-14", "anchor": "2026-12-14T06:00:00Z",
         "trips": [{
             "trip_id": "T1", "headsign": "Downtown", "direction_id": 0,
-            "first_scheduled_secs": 28800, "final_delay_secs": 700, "cancelled": False,
+            # stop 2 is only a far-ahead prediction, so the trip has no final delay
+            "first_scheduled_secs": 28800, "final_delay_secs": None, "cancelled": False,
             "stops": {"seq": [1, 2, 3], "stop_id": ["S1", "S2", "S3"],
                       "sched_secs": [28800, 29400, 30000], "delay": [120, 700, None],
                       "n_updates": [1, 1, 1], "rel": [0, 0, 1], "low_conf": [0, 1, 0]},

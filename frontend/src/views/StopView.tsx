@@ -8,6 +8,7 @@ import { ChartCard } from '../components/PlotFigure'
 import { Empty, Plate, Status, Toggle, routeFor } from '../components/ui'
 import { usePalette } from '../lib/colors'
 import { fmtDate, fmtDelay, fmtHour, fmtPct, routeLabel } from '../lib/format'
+import { useTitle } from '../lib/title'
 
 const min = (s: number | null) => (s == null ? null : s / 60)
 const axisLabel = (h: number) => (h >= 24 ? `${h - 24}*` : String(h))
@@ -54,6 +55,7 @@ export default function StopView() {
   const stop = useQuery({ queryKey: ['stop', stopId], queryFn: () => getStop(stopId) })
   const routes = useQuery({ queryKey: ['routes'], queryFn: getRoutes })
   const meta = useQuery({ queryKey: ['meta'], queryFn: getMeta })
+  useTitle(stop.data?.stop.name)
   return (
     stop.data ? (
       <>

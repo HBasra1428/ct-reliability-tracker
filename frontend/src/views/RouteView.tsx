@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import * as Plot from '@observablehq/plot'
 import { getMeta, getRoute, getRoutes, getTrips } from '../data/client'
 import type { Meta, RouteFile, Stats, WindowKey } from '../data/contract'
@@ -9,6 +9,7 @@ import { Empty, Figures, Hundred, Status, StatsNote, Strip, StripKey, Toggle } f
 import { plate, usePalette } from '../lib/colors'
 import { destination, fmtBandTime, fmtClock, fmtDate, fmtDelay, fmtInt, fmtPct, fmtRate, places, routeLabel } from '../lib/format'
 import { MIN_OBS, fillDays, per100 } from '../lib/stats'
+import { useTitle } from '../lib/title'
 
 const WINDOWS = [{ v: '7d' as const, label: '7 days' }, { v: '28d' as const, label: '28 days' }, { v: '90d' as const, label: '90 days' }]
 
@@ -95,16 +96,18 @@ function DailyCharts({ file, win }: { file: RouteFile; win: WindowKey }) {
 
 function TripList({ routeId, label, meta }: { routeId: string; label: string; meta: Meta }) {
   const dates = [...meta.timeline_dates].sort().reverse()
-  const [date, setDate] = useState(dates[0])
+  // In the address, so Back from a trip returns to the same day.
+  const [params, setParams] = useSearchParams()
+  const date = dates.find((d) => d === params.get('date')) ?? dates[0]
   const q = useQuery({ queryKey: ['trips', date, routeId], queryFn: () => getTrips(date, routeId), enabled: !!date })
   return (
     <section className="space-y-6">
       <h2 className="text-3xl sm:text-4xl">Trips on one day</h2>
-      <p className="max-w-prose text-soft">Pick a trip to see its delay at every stop. Single trips are kept for {meta.timeline_days} days.</p>
+      <p className="max-w-prose text-soft">Pick a trip to see its delay at every stop. Single trips are kept for {meta.timeline_days} days. “Not recorded” means the bus had not got that far when this page was updated, or our collector was down.</p>
       {dates.length === 0 ? <Empty>No single trips are published yet.</Empty> : (
         <>
           <label className="block font-bold">Date{' '}
-            <select value={date} onChange={(e) => setDate(e.target.value)} className="ml-1 h-11 border-2 border-ink bg-ground px-3">
+            <select value={date} onChange={(e) => setParams({ date: e.target.value }, { replace: true })} className="ml-1 h-11 border-2 border-ink bg-ground px-3">
               {dates.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}
             </select>
           </label>
@@ -115,7 +118,9 @@ function TripList({ routeId, label, meta }: { routeId: string; label: string; me
                   <li key={t.trip_id} className="break-inside-avoid border-b border-line">
                     <Link to={`/trip/${date}/${encodeURIComponent(routeId)}/${encodeURIComponent(t.trip_id)}`} className="grid min-h-12 grid-cols-[6rem_1fr_auto] items-center gap-x-3 py-2 leading-tight tabular-nums no-underline hover:bg-alt">
                       <b>{fmtClock(t.first_scheduled_secs)}</b><span>{destination(t.headsign, label) ?? 'Unknown destination'}</span>
-                      {t.cancelled ? <b className="bg-ink px-2 py-0.5 text-ground">Cancelled</b> : <span aria-label={`arrived ${fmtDelay(t.final_delay_secs)}`}>{fmtDelay(t.final_delay_secs)}</span>}
+                      {t.cancelled ? <b className="bg-ink px-2 py-0.5 text-ground">Cancelled</b> 
+                        : t.final_delay_secs == null ? <span className="text-soft">{t.stops.delay.some((d, i) => d != null && !t.stops.low_conf[i]) ? 'End not recorded' : 'Not recorded'}</span>
+                        : <span aria-label={`arrived ${fmtDelay(t.final_delay_secs)}`}>{fmtDelay(t.final_delay_secs)}</span>}
                     </Link>
                   </li>
                 ))}
@@ -137,6 +142,7 @@ function Scorecard({ file, meta }: { file: RouteFile; meta: Meta }) {
   const label = routeLabel(file.route)
   const name = file.route.long_name
   const own = name?.startsWith(label) ?? false // "Capital Line" already says "Capital"
+  useTitle(own ? name! : `Route ${label}${name ? `, ${name}` : ''}`)
   const stops = own ? [] : places(name)
   return (
     <>

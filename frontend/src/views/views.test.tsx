@@ -114,3 +114,25 @@ test('the header button switches the theme and remembers it', async () => {
   expect(document.documentElement.dataset.theme).toBe('light')
   expect(localStorage.getItem('theme')).toBe('light')
 })
+
+test('trip list opens on the day in the address, and an unfinished trip shows no delay', async () => {
+  const m = JSON.parse(readFileSync('public/data/meta.json', 'utf8'))
+  const f = JSON.parse(readFileSync('public/data/trips/2026-12-14/008.json', 'utf8'))
+  const t = f.trips.find((x: { cancelled: boolean }) => !x.cancelled)
+  const ahead = { ...t, final_delay_secs: null, stops: { ...t.stops, low_conf: t.stops.low_conf.map(() => 1) } }
+  mockFetch({
+    'meta.json': { body: { ...m, timeline_dates: ['2026-12-14', '2026-12-15'] } },
+    'trips/2026-12-14/008.json': { body: { ...f, trips: [ahead] } },
+  })
+  renderAt('/route/008?date=2026-12-14', '/route/:routeId', <RouteView />)
+  expect(await screen.findByText('Not recorded')).toBeInTheDocument()
+  expect(screen.getByLabelText(/^Date/)).toHaveValue('2026-12-14')
+})
+
+test('each page names the tab, and leaving it restores the site title', async () => {
+  const home = document.title
+  const { unmount } = renderAt('/stop/1001', '/stop/:stopId', <StopView />)
+  await waitFor(() => expect(document.title).toBe('Century Park Station | ETS Reliability Tracker'))
+  unmount()
+  expect(document.title).toBe(home)
+})

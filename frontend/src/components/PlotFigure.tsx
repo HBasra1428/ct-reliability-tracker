@@ -15,7 +15,7 @@ export function PlotFigure({ options, label }: { options: Plot.PlotOptions; labe
   }, [])
   useEffect(() => {
     if (!width) return
-    const fig = Plot.plot({ ...options, width, style: { background: 'transparent', fontSize: '14px' } })
+    const fig = Plot.plot({ marginTop: 30, ...options, width, style: { background: 'transparent', fontSize: '14px' } })
     ref.current!.replaceChildren(fig)
     return () => fig.remove()
   }, [options, width])
